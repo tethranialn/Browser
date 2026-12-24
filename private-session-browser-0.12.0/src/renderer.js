@@ -1,0 +1,1678 @@
+const api = window.browserAPI;
+const tabBehavior = window.PSBTabBehavior;
+
+const els = {
+  groups: document.getElementById("groups"),
+  tabs: document.getElementById("tabs"),
+  addGroup: document.getElementById("addGroup"),
+  addTab: document.getElementById("addTab"),
+  address: document.getElementById("address"),
+  addressForm: document.getElementById("addressForm"),
+  back: document.getElementById("back"),
+  forward: document.getElementById("forward"),
+  reload: document.getElementById("reload"),
+  emptyState: document.getElementById("emptyState"),
+  emptyCreateGroup: document.getElementById("emptyCreateGroup"),
+  toast: document.getElementById("toast"),
+  appPage: document.getElementById("appPage"),
+  allTabsButton: document.getElementById("allTabsButton"),
+  home: document.getElementById("home"),
+  startPage: document.getElementById("startPage")
+};
+
+let state = { groups: [], activeGroupId: null, activeTabId: null, settings: {} };
+let toastTimer = null;
+
+const en = {
+  "локальный браузер аккаунтов": "local account browser", "твои аккаунты. раздельно.": "your accounts. separated.",
+  "создай группу сайта, затем добавь в неё отдельные аккаунты.": "create a site group, then add separate accounts to it.",
+  "создать первую группу": "create your first group", "назад": "back", "перейти": "go",
+  "аккаунты": "accounts", "настройки": "settings", "добавить группу": "add group", "добавить аккаунт": "add account",
+  "настройки группы": "group settings", "настройки вкладки": "tab settings", "назад": "back",
+  "настройки браузера": "browser settings", "внешний вид": "appearance", "тема оформления": "theme",
+  "тёмная": "dark", "светлая": "light", "масштаб веб-страниц": "web page zoom", "сохранить настройки": "save settings",
+  "резервное копирование": "backup", "экспорт данных": "export data", "импорт данных": "import data",
+  "очистка данных": "data cleanup", "очистить кэш": "clear cache", "очистить данные сайтов": "clear website data",
+  "о браузере": "about", "менеджер аккаунтов": "account manager", "сохранённые аккаунты": "saved accounts",
+  "выбор аккаунта": "select account", "выбери аккаунт": "choose an account", "аккаунтов пока нет": "no accounts yet",
+  "действия": "actions", "изменить выбранный аккаунт": "edit selected account", "удалить выбранный аккаунт": "delete selected account",
+  "почта": "email", "пароль": "password", "название вкладки": "tab name", "без аккаунта": "no account",
+  "новая группа сайтов": "new site group", "укажи адрес сайта и название группы.": "enter the site address and group name.",
+  "сайт": "website", "название": "name", "создать группу": "create group", "отмена": "cancel", "сохранить": "save",
+  "новый аккаунт": "new account", "сохранить аккаунт": "save account", "изменить аккаунт": "edit account",
+  "удалить аккаунт": "delete account", "telegram": "telegram", "канал с творчеством": "creative channel",
+  "личный telegram-канал, щитпост": "personal telegram channel, shitposting",
+  "tetrania — канал с творчеством": "tetrania — creative channel",
+  "shitrania — личный telegram-канал, щитпост": "shitrania — personal telegram channel, shitposting",
+  "создано с использованием искусственного интеллекта": "created with the help of artificial intelligence",
+  "версия 0.12.0": "version 0.12.0", "автор: tethranialn": "author: tethranialn",
+  "язык интерфейса": "interface language", "русский": "russian", "английский": "english",
+  "переименовать группу": "rename group", "управление вкладками": "tab management", "закрыть все вкладки": "close all tabs",
+  "удалить все вкладки": "delete all tabs", "удалить группу": "delete group", "основное": "general",
+  "настройки браузера": "browser settings", "настройки вкладки": "tab settings", "новая вкладка": "new tab",
+  "создать без аккаунта": "create without an account", "сначала выбери вариант": "choose an option first",
+  "создать новый аккаунт": "create new account", "создать вкладку": "create tab", "сохранить настройки": "save settings",
+  "удалить вкладку?": "delete tab?", "удалить аккаунт?": "delete account?", "удалить группу?": "delete group?",
+  "подтвердить": "confirm", "удалить": "delete", "сохранить аккаунт": "save account", "без изменений": "unchanged",
+  "сначала создайте группу": "create a group first", "сначала откройте вкладку.": "open a tab first.",
+  "кэш очищен.": "cache cleared.", "данные сайтов очищены.": "website data cleared.",
+  "резервная копия создана.": "backup created.", "данные восстановлены.": "data restored.",
+  "настройки сохранены.": "settings saved.", "аккаунт сохранён.": "account saved.",
+  "аккаунт": "account", "группа": "group", "название группы": "group name", "новый пароль": "new password",
+  "пароль аккаунта": "account password", "например, работа": "for example, work", "перейти": "go",
+  "возобновить вкладку": "resume tab", "приостановить (выгрузить страницу, сохранив сессию)": "suspend (unload page, keep session)",
+  "добавить аккаунт в эту группу": "add account to this group", "сначала создайте группу": "create a group first",
+  "сначала создайте группу.": "create a group first.", "сначала откройте вкладку.": "open a tab first.",
+  "здесь хранятся только почта и пароль. привязки к сайтам нет.": "only email and password are stored here. credentials are not tied to websites.",
+  "аккаунт хранится отдельно от сайтов. пароль шифруется защищённым хранилищем windows.": "the account is stored separately from websites. the password is encrypted using windows secure storage.",
+  "оставь поле пароля пустым, чтобы не менять сохранённый пароль.": "leave the password field empty to keep the saved password unchanged.",
+  "укажи адрес сайта и название группы.": "enter the website address and group name.",
+  "выбери аккаунт или вариант «создать без аккаунта».": "choose an account or select “create without an account”.",
+  "будет очищен только кэш сайтов. cookies, авторизации, аккаунты и настройки останутся.": "only website cache will be cleared. cookies, sign-ins, accounts and settings will remain.",
+  "будут удалены cookies, авторизации, local storage, indexeddb, кэш и другие данные сайтов во всех вкладках и группах. сами группы, вкладки, их названия и аккаунты в менеджере аккаунтов сохранятся. после очистки на сайтах потребуется войти заново.": "cookies, sign-ins, local storage, indexeddb, cache and other website data will be removed from all tabs and groups. groups, tabs, their names and saved accounts will remain. you will need to sign in again.",
+  "произошла ошибка.": "an error occurred.", "импорт данных": "import data", "экспорт данных": "export data",
+  "{session::browser}\nверсия 0.12.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.12.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
+  "обычная группа изолирует каждую вкладку. режим «обычный браузер» использует один общий профиль chromium для всех вкладок этой группы.": "a standard group isolates each tab. the ‘regular browser’ mode uses one shared chromium profile for every tab in the group.",
+  "начальный сайт": "initial website", "обычный браузер (общая сессия вкладок)": "regular browser (shared tab session)",
+  "поисковая система обычного браузера": "regular browser search engine", "домашняя страница": "home page",
+  "аккаунт группы (необязательно)": "group account (optional)", "без привязки к аккаунту": "not linked to an account",
+  "адрес или поисковый запрос": "address or search query", "анонимная вкладка (временная изолированная сессия)": "private tab (temporary isolated session)",
+  "обычные вкладки используют общую сессию этой группы. анонимная вкладка получает отдельную временную сессию.": "regular tabs share this group's session. a private tab receives a separate temporary session.",
+  "выбери сохранённый аккаунт для": "choose a saved account for", "или создание без аккаунта. анонимная вкладка не использует обычные cookies и авторизации.": "or create without an account. a private tab does not use regular cookies or sign-ins.",
+  "для анонимной вкладки нельзя привязать аккаунт.": "a private tab cannot be linked to an account.",
+  "разрешения сайтов": "website permissions", "настроить разрешения текущего сайта": "configure current website permissions",
+  "разрешения сайта": "website permissions", "спрашивать каждый раз": "ask every time", "разрешить": "allow", "запретить": "block",
+  "сохранять расположение плиток": "save tile positions", "положение панели": "panel position",
+  "слева": "left", "справа": "right", "сверху": "top", "снизу": "bottom",
+  "обычная группа сайта": "isolated site group", "обычный браузер": "regular browser",
+  "подтверждать удаление вкладок": "confirm tab deletion", "создать группу": "create group",
+  "положение панели групп и вкладок": "groups and tabs panel position", "ширина боковой панели": "side panel width",
+  "скрывать панель групп и вкладок по умолчанию после запуска": "hide the groups and tabs panel by default after startup",
+  "автоматически приостанавливать неактивные вкладки": "automatically suspend inactive tabs",
+  "автоматическая приостановка вкладок": "automatic tab suspension", "время бездействия (минуты)": "idle time (minutes)",
+  "цвет интерфейса (hex)": "interface color (hex)", "цвет аккаунта": "account color", "цвет группы": "group color",
+  "цвет вкладки": "tab color", "цвет (hex)": "color (hex)",
+  "сначала откройте вкладку сайта.": "open a website tab first.", "не удалось определить сайт текущей вкладки.": "could not determine the current tab's website.",
+  "разрешения сайта сохранены.": "website permissions saved.",
+  "управление всеми разрешениями сайтов": "manage all website permissions",
+  "сохранённых разрешений сайтов пока нет.": "no saved website permission rules.",
+  "все разрешения сайтов": "all website permissions",
+  "правила хранятся отдельно для каждой chromium-сессии. значение «спрашивать каждый раз» удаляет сохранённое решение.": "rules are kept separately for each chromium session. set a rule to ask every time to remove the saved decision.",
+  "сохранить изменения": "save changes",
+  "сохранить настройки группы": "save group settings", "изменить цвет группы": "change group color",
+  "закрыть все вкладки": "close all tabs", "обычная группа сайта": "isolated site group",
+  "подтверждать удаление вкладок": "confirm tab deletion", "создать группу": "create group",
+  "все группы и вкладки": "all groups and tabs", "изменить": "edit", "удалить": "delete",
+  "открыть": "open", "создать группу": "create group", "создать обычный браузер": "create regular browser",
+  "положение панели групп и вкладок": "groups and tabs panel position", "ширина боковой панели": "side panel width",
+  "разрешения сайтов обновлены.": "website permissions updated.",
+  "группы и вкладки": "groups and tabs",
+  "включать вкладки выбранных групп": "include tabs from selected groups",
+  "настройки браузера и разрешения сайтов": "browser settings and website permissions",
+  "cookies и данные сессий chromium": "cookies and chromium session data",
+  "состав резервной копии": "backup contents",
+  "отметь категории и отдельные записи. пароли, cookies и данные сессий попадут в архив только при явном выборе. весь архив будет зашифрован паролем.": "select categories and individual records. passwords, cookies and session data are included only when explicitly selected. the entire archive will be encrypted with a password.",
+  "продолжить": "continue",
+  "выбери хотя бы одну категорию данных.": "select at least one data category.",
+  "создать обычный браузер": "create regular browser", "обычный браузер": "regular browser",
+  "все группы и вкладки": "all groups and tabs", "начните работу": "get started",
+  "создайте группу сайта или отдельное пространство браузера.": "create a site group or a separate browser space.",
+  "открывать стартовую страницу браузера в первой вкладке": "open the browser start page in the first tab",
+  "стартовая страница": "start page", "анонимная": "private",
+  "создать браузер": "create browser", "название браузера": "browser name",
+  "поисковая система": "search engine", "домашняя страница (необязательно)": "home page (optional)",
+  "например, личный браузер": "for example, personal browser",
+  "оставьте пустым, чтобы использовать поисковик": "leave empty to use the search engine",
+  "все обычные вкладки этой группы используют одну общую chromium-сессию. другие браузерные группы и изолированные группы останутся отдельными. адрес домашней страницы необязателен: без него используется выбранный поисковик. при включённой отметке первая вкладка откроет стартовую страницу браузера; если отметку снять, откроется указанный адрес или пустая вкладка.": "all regular tabs in this group use one shared chromium session. other browser groups and isolated groups remain separate. the home page address is optional: the selected search engine is used when it is blank. when checked, the first tab opens the browser start page; when unchecked, it opens the entered address or a blank tab.",
+  "обычный браузер · общая сессия группы": "regular browser · shared group session",
+  "свернуть": "minimize", "развернуть": "maximize", "восстановить": "restore", "закрыть": "close"
+};
+const ru = Object.fromEntries(Object.entries(en).map(([source, translated]) => [translated.toLowerCase(), source]));
+function translateDom(root = document) {
+  const dictionary = state.settings?.language === "en" ? en : ru;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) { const key = node.nodeValue.trim().toLowerCase(); if (dictionary[key]) node.nodeValue = node.nodeValue.replace(node.nodeValue.trim(), dictionary[key]); }
+  root.querySelectorAll?.("[title], [placeholder], [aria-label]").forEach(el => {
+    for (const attr of ["title", "placeholder", "aria-label"]) { const key = el.getAttribute(attr)?.trim().toLowerCase(); if (key && dictionary[key]) el.setAttribute(attr, dictionary[key]); }
+  });
+}
+
+function activeGroup() {
+  return state.groups.find(group => group.id === state.activeGroupId) || null;
+}
+function activeTab() {
+  for (const group of state.groups) {
+    const tab = group.tabs.find(item => item.id === state.activeTabId);
+    if (tab) return tab;
+  }
+  return null;
+}
+function showToast(message) {
+  const dictionary = state.settings?.language === "en" ? en : ru;
+  const normalized = String(message || "").trim().toLocaleLowerCase();
+  els.toast.textContent = dictionary[normalized] || normalized;
+  els.toast.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove("visible"), 2600);
+}
+async function run(action) {
+  try { await action(); }
+  catch (error) { showToast(error.message || "Произошла ошибка."); }
+}
+
+function render() {
+  els.groups.replaceChildren();
+  els.tabs.replaceChildren();
+
+  state.groups.forEach(group => {
+    const chip = document.createElement("button");
+    chip.className = `group-chip${group.id === state.activeGroupId ? " active" : ""}${group.type === "normal-browser" ? " normal-browser-group" : ""}`;
+    chip.draggable = true;
+    chip.dataset.groupId = group.id;
+    chip.style.setProperty("--item-color", group.color || "#64748b");
+
+    const grip = document.createElement("span");
+    grip.className = "grip";
+    grip.textContent = "⠿";
+    const label = document.createElement("span");
+    label.className = "group-label";
+    label.textContent = group.name;
+
+    const settings = document.createElement("button");
+    settings.className = "group-settings";
+    settings.type = "button";
+    settings.title = "Настройки группы";
+    settings.textContent = "⚙";
+    settings.addEventListener("click", event => {
+      event.stopPropagation();
+      run(() => groupMenu(group));
+    });
+    if (group.type === "normal-browser") {
+      const browserMark = document.createElement("span");
+      browserMark.className = "group-browser-mark";
+      browserMark.textContent = "🌐";
+      browserMark.title = "Обычный браузер · общая сессия группы";
+      chip.append(grip, browserMark, label, settings);
+    } else chip.append(grip, label, settings);
+    chip.addEventListener("click", () => run(() => api.activateGroup({ groupId: group.id })));
+    chip.addEventListener("dragstart", event => {
+      event.dataTransfer.setData("text/group-id", group.id);
+      event.dataTransfer.effectAllowed = "move";
+    });
+    chip.addEventListener("dragover", event => event.preventDefault());
+    chip.addEventListener("drop", event => {
+      event.preventDefault();
+      const fromId = event.dataTransfer.getData("text/group-id");
+      if (fromId && fromId !== group.id) run(() => api.reorderGroup({ fromId, toId: group.id }));
+    });
+    els.groups.append(chip);
+  });
+
+  const group = activeGroup();
+  if (group) {
+    group.tabs.forEach(tab => {
+      const chip = document.createElement("div");
+      chip.className = `tab-chip${tab.id === state.activeTabId ? " active" : ""}${tab.isOpen ? "" : " closed"}${tab.anonymous ? " anonymous-tab" : ""}`;
+      chip.draggable = true;
+      chip.dataset.tabId = tab.id;
+      const linkedAccount = (state.accounts || []).find(account => account.id === tab.accountId);
+      const tabColor = tabBehavior.resolveTabColor(tab, linkedAccount, group);
+      chip.style.setProperty("--item-color", tabColor);
+
+      const dot = document.createElement("span");
+      dot.className = `tab-dot${tab.anonymous ? " anonymous-dot" : ""}`;
+      if (tab.anonymous) { dot.textContent = "◈"; dot.title = "Анонимная вкладка · временная сессия"; }
+      const text = document.createElement("div");
+      text.className = "tab-text";
+      const name = document.createElement("div");
+      name.className = "tab-name";
+      name.textContent = tab.name;
+      name.style.color = tabColor !== "#64748b" ? tabColor : "";
+      const email = document.createElement("div");
+      email.className = "tab-email";
+      email.textContent = tab.email && tab.email !== tab.name ? tab.email : "";
+      email.hidden = !email.textContent;
+      text.append(name, email);
+      if (tab.anonymous) {
+        const privateBadge = document.createElement("span");
+        privateBadge.className = "private-mode-badge";
+        privateBadge.textContent = state.settings?.language === "en" ? "private" : "анонимная";
+        privateBadge.title = state.settings?.language === "en" ? "Temporary isolated session" : "Временная изолированная сессия";
+        text.append(privateBadge);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "tab-actions";
+
+      const pause = document.createElement("button");
+      pause.className = "tab-action";
+      pause.title = tab.isOpen ? "Приостановить (выгрузить страницу, сохранив сессию)" : "Возобновить вкладку";
+      pause.textContent = tab.isOpen ? "Ⅱ" : "▶";
+      pause.addEventListener("click", event => {
+        event.stopPropagation();
+        if (tab.isOpen) run(() => api.closeTab({ tabId: tab.id }));
+        else run(() => api.activateTab({ tabId: tab.id }));
+      });
+
+      const settings = document.createElement("button");
+      settings.className = "tab-action";
+      settings.title = "Настройки вкладки";
+      settings.textContent = "⚙";
+      settings.addEventListener("click", event => {
+        event.stopPropagation();
+        run(() => tabSettings(tab, group));
+      });
+
+      const remove = document.createElement("button");
+      remove.className = "tab-action danger";
+      remove.title = "Удалить вкладку и сессию";
+      remove.textContent = "×";
+      remove.addEventListener("click", event => {
+        event.stopPropagation();
+        run(() => deleteTabFromGroup(tab, group));
+      });
+      actions.append(pause, settings, remove);
+
+      chip.append(dot, text, actions);
+      chip.addEventListener("click", () => run(() => api.activateTab({ tabId: tab.id })));
+      chip.addEventListener("dragstart", event => {
+        event.dataTransfer.setData("text/tab-id", tab.id);
+        event.dataTransfer.effectAllowed = "move";
+      });
+      chip.addEventListener("dragover", event => event.preventDefault());
+      chip.addEventListener("drop", event => {
+        event.preventDefault();
+        const fromId = event.dataTransfer.getData("text/tab-id");
+        if (fromId && fromId !== tab.id) reorderTabs(group, fromId, tab.id);
+      });
+      els.tabs.append(chip);
+    });
+  }
+
+  const current = activeTab();
+  els.address.value = current?.currentUrl || current?.url || "";
+  els.emptyState.style.display = current ? "none" : "flex";
+  els.addTab.disabled = !group;
+  els.addTab.title = group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
+  translateDom(document.body);
+  requestViewBounds();
+  requestAnimationFrame(() => {
+    els.groups.querySelector(".group-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    els.tabs.querySelector(".tab-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+}
+
+function reorderTabs(group, fromId, toId) {
+  const from = group.tabs.findIndex(tab => tab.id === fromId);
+  const to = group.tabs.findIndex(tab => tab.id === toId);
+  if (from < 0 || to < 0) return;
+  const [moved] = group.tabs.splice(from, 1);
+  group.tabs.splice(to, 0, moved);
+  render();
+  run(() => api.reorderTabs({ groupId: group.id, fromId, toId }));
+}
+
+
+let pageDialogSequence = 0;
+let activePageDialog = null;
+let modalDialogSequence = 0;
+let activeModalDialog = null;
+
+async function renderPageDialog(payload) {
+  if (activePageDialog) await activePageDialog.finish(null);
+  return new Promise(resolve => {
+    const id = payload.id || `renderer-dialog-${++pageDialogSequence}`;
+    const spec = payload.spec || {};
+    const page = els.appPage;
+    page.replaceChildren();
+    page.hidden = true;
+    page.className = `app-page${spec.pageClass ? ` ${spec.pageClass}` : ""}`;
+
+    const header = document.createElement("header");
+    header.className = "app-page-header";
+    const back = document.createElement("button");
+    back.className = "app-page-back";
+    back.type = "button";
+    back.textContent = "←";
+    back.title = "назад";
+    const heading = document.createElement("h1");
+    heading.textContent = spec.title || "";
+    header.append(back, heading);
+    page.append(header);
+
+    const content = document.createElement("div");
+    content.className = "app-page-content";
+    if (spec.message) {
+      const message = document.createElement("p");
+      message.className = "app-page-message";
+      message.textContent = spec.message;
+      content.append(message);
+    }
+    const controls = {};
+    let removeKeyListener = () => {};
+
+    function addField(field, parent) {
+      if (field.type === "section") {
+        const h = document.createElement("h2"); h.className = "app-page-section-title"; h.textContent = field.label || ""; parent.append(h); return;
+      }
+      const label = document.createElement("label"); label.className = "app-page-field";
+      const caption = document.createElement("span"); caption.textContent = field.label || field.name || "поле"; label.append(caption);
+      let input;
+      if (field.type === "select") {
+        input = document.createElement("select");
+        for (const option of field.options || []) { const opt = document.createElement("option"); opt.value = option.value; opt.textContent = String(option.label ?? option.value ?? "").toLocaleLowerCase(); input.append(opt); }
+        input.value = field.value ?? (field.options?.[0]?.value || "");
+        [...input.options].forEach(option => {
+          const source = (field.options || []).find(item => String(item.value) === option.value);
+          if (source?.color) option.style.color = source.color;
+        });
+      } else {
+        input = document.createElement("input");
+        input.type = ["email", "password", "url", "text", "color", "number", "checkbox"].includes(field.type) ? field.type : "text";
+        if (input.type === "checkbox") {
+          input.checked = Boolean(field.value);
+          input.className = "dialog-checkbox";
+          label.classList.add("checkbox-field");
+        } else {
+          input.value = field.value ?? (input.type === "color" ? "#64748b" : "");
+          input.placeholder = field.placeholder || "";
+          input.maxLength = field.maxLength || 500;
+          input.autocomplete = field.type === "password" ? "new-password" : "off";
+          if (field.min !== undefined) input.min = String(field.min);
+          if (field.max !== undefined) input.max = String(field.max);
+          input.required = Boolean(field.required);
+        }
+      }
+      if (field.type === "color") {
+        const colorRow = document.createElement("div"); colorRow.className = "color-input-row";
+        const hexInput = document.createElement("input"); hexInput.type = "text"; hexInput.className = "color-hex-input";
+        hexInput.value = input.value; hexInput.placeholder = "#RRGGBB"; hexInput.maxLength = 7; hexInput.spellcheck = false;
+        hexInput.setAttribute("aria-label", "HEX цвет");
+        hexInput.addEventListener("input", () => {
+          const value = hexInput.value.trim();
+          if (/^#[0-9a-f]{6}$/i.test(value)) input.value = value;
+        });
+        input.addEventListener("input", () => { hexInput.value = input.value; });
+        colorRow.append(input, hexInput);
+        const palette = document.createElement("div"); palette.className = "color-swatches";
+        for (const color of ["#64748b", "#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#16a085", "#3498db", "#5865d8", "#8e44ad", "#e84393"]) {
+          const swatch = document.createElement("button"); swatch.type = "button"; swatch.className = "color-swatch"; swatch.style.background = color; swatch.title = color;
+          swatch.addEventListener("click", () => { input.value = color; input.dispatchEvent(new Event("input", { bubbles: true })); });
+          palette.append(swatch);
+        }
+        label.append(colorRow, palette);
+      } else if (field.type === "password") {
+        const wrap = document.createElement("span"); wrap.className = "password-input-wrap";
+        const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "password-toggle";
+        toggle.textContent = "◉"; toggle.title = "Показать пароль"; toggle.setAttribute("aria-label", "Показать пароль");
+        toggle.addEventListener("click", () => {
+          const show = input.type === "password";
+          input.type = show ? "text" : "password";
+          toggle.textContent = show ? "◎" : "◉";
+          toggle.title = show ? "Скрыть пароль" : "Показать пароль";
+          toggle.setAttribute("aria-label", toggle.title);
+        });
+        wrap.append(input, toggle); label.append(wrap);
+      } else if (field.type !== "color") label.append(input);
+      parent.append(label); if (field.name) controls[field.name] = input;
+    }
+    function collect() { const values = {}; for (const [name, input] of Object.entries(controls)) values[name] = input.type === "checkbox" ? input.checked : (input.type === "password" ? input.value : input.value.trim()); return values; }
+    function finish(value) {
+      if (!activePageDialog || activePageDialog.id !== id) return;
+      removeKeyListener();
+      activePageDialog = null;
+      page.hidden = true;
+      page.replaceChildren();
+      document.body.classList.remove("internal-page-open", "group-settings-open");
+      return api.setViewVisible(true).catch(() => false).finally(() => resolve(value));
+    }
+    function makeButton(button, parent) {
+      const element = document.createElement("button"); element.type = "button"; element.className = "app-page-button";
+      if (button.primary) element.classList.add("primary"); if (button.danger) element.classList.add("danger"); if (button.link) element.classList.add("link");
+      if (button.fullWidth) element.classList.add("full-width"); element.textContent = button.label || "ок";
+      if (button.enabledWhen === "account-selected") element.disabled = !controls.accountId?.value;
+      if (button.enabledWhen === "account-selected") controls.accountId?.addEventListener("change", () => { element.disabled = !controls.accountId.value; });
+      element.addEventListener("click", () => {
+        if (button.value === null) return finish(null);
+        if (button.value === "submit") {
+          const invalid = Object.values(controls).find(input => !input.reportValidity()); if (invalid) return;
+          return finish(collect());
+        }
+        const values = collect();
+        finish(Object.keys(values).length ? { action: button.value, values } : button.value);
+      });
+      parent.append(element);
+    }
+
+    if (Array.isArray(spec.sections) && spec.sections.length) {
+      const sectionCards = [];
+      for (const section of spec.sections) {
+        const card = document.createElement("section"); card.className = `app-page-section${section.className ? ` ${section.className}` : ""}`;
+        if (section.title) { const h = document.createElement("h2"); h.className = "app-page-section-title"; h.textContent = section.title; card.append(h); }
+        for (const field of section.fields || []) addField(field, card);
+        if (section.buttons?.length) { const row = document.createElement("div"); row.className = `app-page-actions${section.layout === "vertical" ? " vertical" : ""}`; section.buttons.forEach(button => makeButton(button, row)); card.append(row); }
+        sectionCards.push(card);
+      }
+      if (spec.sidebarNavigation) {
+        content.classList.add("settings-layout");
+        const nav = document.createElement("nav"); nav.className = "settings-category-nav"; nav.setAttribute("aria-label", "Категории настроек");
+        const panels = document.createElement("div"); panels.className = "settings-category-panels";
+        sectionCards.forEach((card, index) => {
+          const label = spec.sections[index].title || `Раздел ${index + 1}`;
+          const button = document.createElement("button"); button.type = "button"; button.className = `settings-category-button${index === 0 ? " active" : ""}`; button.textContent = label;
+          button.addEventListener("click", () => {
+            sectionCards.forEach((item, itemIndex) => { item.hidden = itemIndex !== index; });
+            nav.querySelectorAll("button").forEach(item => item.classList.toggle("active", item === button));
+          });
+          nav.append(button); card.hidden = index !== 0; panels.append(card);
+        });
+        const pinnedActions = sectionCards[0]?.querySelector(":scope > .app-page-actions");
+        if (pinnedActions) { pinnedActions.classList.add("settings-save-actions"); content.append(pinnedActions); }
+        content.append(nav, panels);
+      } else sectionCards.forEach(card => content.append(card));
+    } else {
+      const fields = spec.fields || [];
+      if (fields.length) {
+        const card = document.createElement("section"); card.className = "app-page-section";
+        for (const field of fields) addField(field, card);
+        content.append(card);
+      }
+      if (spec.buttons?.length) {
+        const row = document.createElement("div"); row.className = "app-page-actions";
+        spec.buttons.forEach(button => makeButton(button, row));
+        content.append(row);
+      }
+    }
+    page.append(content);
+    translateDom(page);
+    back.addEventListener("click", () => finish(null));
+    const onKey = event => { if (event.key === "Escape") finish(null); };
+    window.addEventListener("keydown", onKey);
+    removeKeyListener = () => window.removeEventListener("keydown", onKey);
+    activePageDialog = { id, finish };
+    document.body.classList.add("internal-page-open");
+    if (spec.hideGroups) document.body.classList.add("group-settings-open");
+    api.setViewVisible(false).then(hidden => {
+      if (activePageDialog?.id !== id) return;
+      if (!hidden) {
+        showToast("не удалось открыть внутреннюю страницу.");
+        finish(null);
+        return;
+      }
+      page.hidden = false;
+      const first = Object.values(controls)[0];
+      first?.focus();
+    }).catch(() => {
+      if (activePageDialog?.id !== id) return;
+      showToast("не удалось открыть внутреннюю страницу.");
+      finish(null);
+    });
+  });
+}
+
+async function showDialog(spec) {
+  return renderPageDialog({ id: `renderer-dialog-${++pageDialogSequence}`, spec }, false);
+}
+
+async function renderModalDialog(payload, external = false) {
+  if (activeModalDialog) await activeModalDialog.finish(null);
+  return new Promise(resolve => {
+    const id = payload.id || `modal-${++modalDialogSequence}`;
+    const spec = payload.spec || {};
+    const restoreWebView = !activePageDialog && els.appPage.hidden;
+    const overlay = document.createElement("div");
+    overlay.className = "dialog-overlay";
+    overlay.setAttribute("role", "presentation");
+
+    const dialog = document.createElement("section");
+    dialog.className = "app-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    if (spec.title) {
+      const heading = document.createElement("h2");
+      heading.textContent = String(spec.title).toLocaleLowerCase();
+      dialog.append(heading);
+    }
+    if (spec.message) {
+      const message = document.createElement("p");
+      message.className = "dialog-message";
+      message.textContent = spec.message;
+      dialog.append(message);
+    }
+
+    const controls = {};
+    for (const field of spec.fields || []) {
+      if (field.type === "heading") {
+        const heading = document.createElement("div");
+        heading.className = "dialog-section-heading";
+        heading.textContent = String(field.label || "");
+        dialog.append(heading);
+        continue;
+      }
+      const label = document.createElement("label");
+      label.className = "dialog-field";
+      const caption = document.createElement("span");
+      caption.textContent = String(field.label || field.name || "поле").toLocaleLowerCase();
+      label.append(caption);
+      let input;
+      if (field.type === "select") {
+        input = document.createElement("select");
+        for (const option of field.options || []) {
+          const item = document.createElement("option");
+          item.value = option.value;
+          item.textContent = String(option.label ?? option.value ?? "").toLocaleLowerCase();
+          input.append(item);
+        }
+        input.value = field.value ?? (field.options?.[0]?.value || "");
+        [...input.options].forEach(option => {
+          const source = (field.options || []).find(item => String(item.value) === option.value);
+          if (source?.color) option.style.color = source.color;
+        });
+      } else {
+        input = document.createElement("input");
+        input.type = ["email", "password", "url", "text", "checkbox", "number"].includes(field.type) ? field.type : "text";
+        if (input.type === "checkbox") {
+          input.checked = Boolean(field.value);
+          label.classList.add("checkbox-field");
+        } else {
+          input.value = field.value ?? "";
+          input.placeholder = String(field.placeholder || "").toLocaleLowerCase();
+          input.maxLength = field.maxLength || 500;
+          input.autocomplete = field.type === "password" ? "new-password" : "off";
+          if (field.min !== undefined) input.min = String(field.min);
+          if (field.max !== undefined) input.max = String(field.max);
+          input.required = Boolean(field.required);
+        }
+      }
+      label.append(input);
+      dialog.append(label);
+      if (field.name) controls[field.name] = input;
+    }
+
+    const collect = () => Object.fromEntries(Object.entries(controls).map(([name, input]) => [
+      name, input.type === "checkbox" ? input.checked : (input.type === "password" ? input.value : input.value.trim())
+    ]));
+    const actions = document.createElement("div");
+    actions.className = "dialog-actions";
+    const buttons = spec.buttons || [{ label: "ок", value: true, primary: true }];
+    let removeKeyListener = () => {};
+
+    function finish(value) {
+      if (!activeModalDialog || activeModalDialog.id !== id) return;
+      removeKeyListener();
+      activeModalDialog = null;
+      overlay.remove();
+      return api.setViewVisible(restoreWebView).catch(() => false).finally(() => {
+        if (external) api.submitModalDialog({ id, value });
+        else resolve(value);
+      });
+    }
+
+    for (const button of buttons) {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "dialog-button";
+      if (button.primary) element.classList.add("primary");
+      if (button.danger) element.classList.add("danger");
+      element.textContent = String(button.label || "ок").toLocaleLowerCase();
+      element.addEventListener("click", () => {
+        if (button.value === "submit") {
+          for (const control of Object.values(controls)) {
+            if (!control.reportValidity()) return;
+          }
+          return finish(collect());
+        }
+        if (button.value === null || typeof button.value === "boolean" || typeof button.value === "string") {
+          return finish(button.value);
+        }
+        finish({ action: button.value, values: collect() });
+      });
+      actions.append(element);
+    }
+    dialog.append(actions);
+    translateDom(dialog);
+    overlay.append(dialog);
+    overlay.addEventListener("pointerdown", event => {
+      if (event.target === overlay) finish(null);
+    });
+    const onKey = event => {
+      if (event.key === "Escape") finish(null);
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.target.multiline) {
+        const submit = buttons.find(button => button.value === "submit");
+        if (submit) {
+          event.preventDefault();
+          const primary = [...actions.children].find((item, index) => buttons[index] === submit);
+          primary?.click();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    removeKeyListener = () => window.removeEventListener("keydown", onKey);
+    activeModalDialog = { id, finish };
+
+    // Do not display the overlay until the native WebContentsView has been
+    // removed; native child views ignore CSS z-index and otherwise cover it.
+    api.setViewVisible(false).then(hidden => {
+      if (activeModalDialog?.id !== id) return;
+      if (!hidden) {
+        showToast("не удалось открыть диалог.");
+        finish(null);
+        return;
+      }
+      document.body.append(overlay);
+      const first = Object.values(controls)[0];
+      if (first) first.focus();
+      else actions.querySelector("button")?.focus();
+    }).catch(() => {
+      if (activeModalDialog?.id !== id) return;
+      showToast("не удалось открыть диалог.");
+      finish(null);
+    });
+  });
+}
+
+async function showModalDialog(spec) {
+  return renderModalDialog({ id: `renderer-modal-${++modalDialogSequence}`, spec }, false);
+}
+
+api.onModalDialog(payload => { renderModalDialog(payload, true); });
+api.onToast(message => showToast(message));
+
+async function askText(title, label, value = "", placeholder = "") {
+  const result = await showDialog({
+    title,
+    fields: [{ name: "value", label, value, placeholder }],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Сохранить", value: "submit", primary: true }
+    ]
+  });
+  return result ? result.value : null;
+}
+
+async function askConfirm(title, message, danger = false) {
+  return (await showModalDialog({
+    title,
+    message,
+    buttons: [
+      { label: "Отмена", value: false },
+      { label: danger ? "Удалить" : "Подтвердить", value: true, primary: true, danger }
+    ]
+  })) === true;
+}
+
+async function groupMenu(group) {
+  const result = await showDialog({
+    title: `Настройки группы: ${group.name}`,
+    hideGroups: true,
+    fields: [
+      { name: "confirmTabDeletion", label: "Подтверждать удаление вкладок", type: "checkbox", value: group.confirmTabDeletion !== false }
+    ],
+    buttons: [
+      { label: "Сохранить настройки группы", value: "submit", primary: true },
+      { label: "Переименовать группу", value: "rename" },
+      { label: "Изменить цвет группы", value: "color" },
+      { label: "Закрыть все вкладки", value: "close" },
+      { label: "Удалить все вкладки", value: "delete-tabs", danger: true },
+      { label: "Удалить группу", value: "delete", danger: true }
+    ]
+  });
+  if (!result) return;
+  const action = typeof result === "string" ? result : result.action;
+  const values = typeof result === "object" ? (result.values || result) : {};
+  if (typeof values.confirmTabDeletion === "boolean" && values.confirmTabDeletion !== (group.confirmTabDeletion !== false)) {
+    await api.updateGroupSettings({ groupId: group.id, confirmTabDeletion: values.confirmTabDeletion });
+    group.confirmTabDeletion = values.confirmTabDeletion;
+  }
+  if (!action) { showToast("Настройки группы сохранены."); return; }
+  if (action === "rename") {
+    const name = await askText("Переименовать группу", "Название группы", group.name);
+    if (name) await api.renameGroup({ groupId: group.id, name });
+  } else if (action === "color") {
+    const colorResult = await showDialog({ title: "Цвет группы", fields: [{ name: "color", label: "Цвет (HEX)", type: "color", value: group.color || "#64748b" }], buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }] });
+    if (colorResult) await api.setGroupColor({ groupId: group.id, color: colorResult.color });
+  } else if (action === "close") {
+    await api.closeAllGroupTabs({ groupId: group.id });
+  } else if (action === "delete-tabs") {
+    if (await askConfirm("Удалить все вкладки?", `Все вкладки группы «${group.name}» и их локальные сессии будут удалены. Сама группа и сохранённые аккаунты останутся.`, true)) {
+      await api.deleteAllGroupTabs({ groupId: group.id });
+    }
+  } else if (action === "delete") {
+    if (await askConfirm("Удалить группу?", `Группа «${group.name}», все её вкладки и локальные Chromium-сессии будут удалены. Сохранённые аккаунты останутся.`, true)) {
+      await api.deleteGroup({ groupId: group.id });
+    }
+  }
+}
+
+async function showGettingStarted() {
+  const english = state.settings?.language === "en";
+  await showDialog({ title: english ? "How to get started" : "Как начать работу?", message: english
+    ? "1. Create a group, or choose the regular browser type.\n2. Add tabs to a group. Regular browser tabs share one session; isolated tabs use separate sessions.\n3. Attach an account to a tab or to a regular browser group.\n4. Store and manage logins in the Accounts manager.\n5. Switch between groups using the group bar.\n6. Use the start page as a desktop with group and tab tiles.\n7. Customize colors, panel position and sizes in Settings.\n8. Export or import data using encrypted backup files.\n9. Anonymous tabs use temporary isolated local sessions and are cleared when closed.\n10. Configure website permissions for each site and session.\n\nShortcuts: Ctrl+1…9 — tabs; Ctrl+Shift+1…9 — groups; Ctrl+←/→ — tabs; Ctrl+Shift+←/→ — groups."
+    : "1. Создайте группу или выберите тип «Обычный браузер».\n2. Добавьте вкладки. В обычном браузере вкладки используют общую сессию, в изолированной группе — отдельные.\n3. Привяжите аккаунт к вкладке или к группе обычного браузера.\n4. Храните логины и пароли в менеджере аккаунтов.\n5. Переключайтесь между группами с помощью панели групп.\n6. Используйте стартовую страницу как рабочий стол с плитками групп и вкладок.\n7. Настраивайте цвета, расположение и размеры панелей в настройках.\n8. Переносите данные с помощью зашифрованных файлов импорта и экспорта.\n9. Анонимные вкладки используют временные изолированные сессии и очищаются при закрытии.\n10. Настраивайте разрешения сайтов отдельно для каждого сайта и каждой сессии.\n\nГорячие клавиши: Ctrl+1…9 — вкладки; Ctrl+Shift+1…9 — группы; Ctrl+←/→ — вкладки; Ctrl+Shift+←/→ — группы.",
+    buttons: [{ label: english ? "Close" : "Закрыть", value: "ok", primary: true }] });
+}
+
+async function createGroup() {
+  const type = await showDialog({
+    title: "Создать группу",
+    message: "Выбери тип нового пространства.",
+    buttons: [
+      { label: "Обычная группа сайта", value: "isolated", primary: true },
+      { label: "Обычный браузер", value: "normal-browser" },
+      { label: "Отмена", value: null }
+    ]
+  });
+  if (type === "isolated") return createIsolatedGroup();
+  if (type === "normal-browser") return createNormalBrowserGroup();
+}
+
+async function createIsolatedGroup() {
+  const result = await showDialog({
+    title: "Новая группа сайтов",
+    message: "Обычная группа изолирует каждую вкладку от остальных. Для отдельного пространства с общими cookies и авторизацией используйте «Создать обычный браузер».",
+    fields: [
+      { name: "url", label: "Сайт группы", value: "", placeholder: "https://сайт.example", required: true },
+      { name: "name", label: "Название", value: "", placeholder: "Например, Работа" },
+      { name: "homeUrl", label: "Домашняя страница (необязательно)", value: "", placeholder: "По умолчанию сайт группы" }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Создать группу", value: "submit", primary: true }
+    ]
+  });
+  if (!result || !result.url) return;
+  state = await api.createGroup({ url: result.url, name: result.name || "", homeUrl: result.homeUrl || result.url, normalBrowser: false, confirmTabDeletion: true });
+}
+
+async function createNormalBrowserGroup() {
+  const accountOptions = [
+    { value: "", label: "Без привязки к аккаунту" },
+    ...(state.accounts || []).map(item => ({ value: item.id, label: item.email, color: item.color }))
+  ];
+  const result = await showDialog({
+    title: "Создать обычный браузер",
+    message: "Все обычные вкладки этой группы используют одну общую Chromium-сессию. Другие браузерные группы и изолированные группы останутся отдельными. Адрес домашней страницы необязателен: без него используется выбранный поисковик. При включённой отметке первая вкладка откроет стартовую страницу браузера; если отметку снять, откроется указанный адрес или пустая вкладка.",
+    fields: [
+      { name: "name", label: "Название браузера", value: "", placeholder: "Например, Личный браузер" },
+      { name: "searchEngine", label: "Поисковая система", type: "select", value: "google", options: [
+        { value: "google", label: "Google" }, { value: "duckduckgo", label: "DuckDuckGo" }, { value: "bing", label: "Bing" }
+      ] },
+      { name: "homeUrl", label: "Домашняя страница (необязательно)", value: "", placeholder: "Оставьте пустым, чтобы использовать поисковик" },
+      { name: "accountId", label: "Аккаунт браузера (необязательно)", type: "select", value: "", options: accountOptions },
+      { name: "firstTabUseBrowserStartPage", label: "Открывать стартовую страницу браузера в первой вкладке", type: "checkbox", value: true }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Создать браузер", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return;
+  state = await api.createGroup({
+    normalBrowser: true,
+    name: result.name || "",
+    searchEngine: result.searchEngine || "google",
+    homeUrl: result.homeUrl || "",
+    accountId: result.accountId || null,
+    firstTabUseBrowserStartPage: result.firstTabUseBrowserStartPage === true,
+    confirmTabDeletion: true
+  });
+}
+
+async function createAccount() {
+  const result = await showDialog({
+    title: "Новый аккаунт",
+    message: "Аккаунт хранится отдельно от сайтов. Пароль шифруется защищённым хранилищем Windows.",
+    fields: [
+      { name: "email", label: "Почта", type: "email", placeholder: "name@example.com" },
+      { name: "password", label: "Пароль", type: "password", placeholder: "Пароль аккаунта" },
+      { name: "color", label: "Цвет аккаунта", type: "color", value: "#64748b" }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Сохранить аккаунт", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return null;
+  const account = await api.createAccount(result);
+  state = await api.getState();
+  applyTheme();
+  render();
+  showToast("Аккаунт сохранён.");
+  return account;
+}
+
+async function accountsManager() {
+  while (true) {
+    const list = state.accounts || [];
+    const options = [
+      { value: "", label: list.length ? "Выбери аккаунт" : "Аккаунтов пока нет" },
+      ...list.map(item => ({ value: item.id, label: item.email, color: item.color }))
+    ];
+    const action = await showDialog({
+      title: "Менеджер аккаунтов",
+      message: "Здесь хранятся только почта и пароль. Привязки к сайтам нет.",
+      sections: [
+        { title: "Сохранённые аккаунты", fields: [{ name: "accountId", label: "Выбор аккаунта", type: "select", options, value: "" }] },
+        { title: "Действия", layout: "vertical", buttons: [
+          { label: "Добавить аккаунт", value: "add", primary: true, fullWidth: true },
+          { label: "Изменить выбранный аккаунт", value: "edit", enabledWhen: "account-selected", fullWidth: true },
+          { label: "Удалить выбранный аккаунт", value: "delete", danger: true, enabledWhen: "account-selected", fullWidth: true }
+        ] }
+      ]
+    });
+    if (!action) return;
+    const command = typeof action === "string" ? action : action.action;
+    if (command === "add") {
+      await createAccount();
+      continue;
+    }
+    const selected = typeof action === "object" ? action.values?.accountId : "";
+    if (!selected) continue;
+    const account = list.find(item => item.id === selected);
+    if (!account) continue;
+    if (command === "edit") {
+      const result = await showDialog({
+        title: "Изменить аккаунт",
+        message: "Оставь поле пароля пустым, чтобы не менять сохранённый пароль.",
+        fields: [
+          { name: "email", label: "Почта", type: "email", value: account.email },
+          { name: "password", label: "Новый пароль", type: "password", placeholder: "Без изменений" },
+          { name: "color", label: "Цвет аккаунта", type: "color", value: account.color || "#64748b" }
+        ],
+        buttons: [{ label: "Сохранить", value: "submit", primary: true }]
+      });
+      if (result) await api.updateAccount({ accountId: account.id, ...result });
+    } else if (command === "delete") {
+      if (await askConfirm("Удалить аккаунт?", `Удалить ${account.email}? Вкладки останутся, но потеряют привязку к этим учётным данным.`, true)) {
+        await api.deleteAccount({ accountId: account.id });
+      }
+    }
+    state = await api.getState();
+    render();
+  }
+}
+
+async function deleteTabFromGroup(tab, group) {
+  if (tabBehavior.requiresTabDeletionConfirmation(group)) {
+    const confirmed = await askConfirm("Удалить вкладку?", `Будут удалены вкладка «${tab.name}» и её локальные данные авторизации.`, true);
+    if (!confirmed) return;
+  }
+  await api.deleteTab({ tabId: tab.id });
+}
+
+async function tabSettings(tab, group) {
+  const options = [
+    { value: "", label: "Без аккаунта" },
+    ...(state.accounts || []).map(item => ({ value: item.id, label: item.email, color: item.color }))
+  ];
+  const fields = [
+    { name: "name", label: "Название вкладки", value: tab.name },
+    ...(!tab.anonymous && group.type !== "normal-browser" ? [{ name: "accountId", label: "Аккаунт", type: "select", options, value: tab.accountId || "" }] : []),
+    ...(!tab.accountId ? [{ name: "color", label: "Цвет вкладки", type: "color", value: tab.color || "#64748b" }] : [])
+  ];
+  const result = await showDialog({
+    title: "Настройки вкладки",
+    fields,
+    buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }]
+  });
+  if (result) await api.updateTabSettings({ tabId: tab.id, ...result });
+}
+
+async function createTab() {
+  const group = activeGroup();
+  if (!group) return showToast("Сначала создайте группу.");
+  if (group.type === "normal-browser") {
+    await api.createTab({ groupId: group.id, url: group.newTabUrl || group.homeUrl || group.url });
+    return;
+  }
+  const options = [
+    { value: "__choose__", label: "Сначала выбери вариант" },
+    { value: "", label: "Создать без аккаунта" },
+    ...(state.accounts || []).map(item => ({ value: item.id, label: item.email, color: item.color }))
+  ];
+  const fields = [
+    { name: "accountId", label: "Аккаунт", type: "select", options, value: group.accountId || "__choose__" },
+    { name: "anonymous", label: "Анонимная вкладка (временная изолированная сессия)", type: "checkbox", value: false }
+  ];
+  if (group.type === "normal-browser") fields.unshift({ name: "url", label: "Адрес или поисковый запрос", value: group.homeUrl || group.url, placeholder: "Адрес сайта или поисковый запрос" });
+  const result = await showDialog({
+    title: "Новая вкладка",
+    message: group.type === "normal-browser"
+      ? "Обычные вкладки используют общую сессию этой группы. Анонимная вкладка получает отдельную временную сессию."
+      : `Выбери сохранённый аккаунт для ${group.domain} или создание без аккаунта. Анонимная вкладка не использует обычные cookies и авторизации.`,
+    fields,
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Создать новый аккаунт", value: "new-account" },
+      { label: "Создать вкладку", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return;
+  const anonymous = result.anonymous === true;
+  if (result.action === "new-account") {
+    if (result.values?.anonymous) { showToast("Для анонимной вкладки нельзя привязать аккаунт."); return; }
+    const account = await createAccount();
+    if (!account) return;
+    await api.createTab({ groupId: group.id, url: group.homeUrl || group.url || `https://${group.domain}`, accountId: account.id });
+    return;
+  }
+  if (!anonymous && result.accountId === "__choose__") {
+    showToast("Выбери аккаунт или вариант «Создать без аккаунта».");
+    return;
+  }
+  await api.createTab({
+    groupId: group.id,
+    url: (group.type === "normal-browser" ? result.url : null) || group.homeUrl || group.url || `https://${group.domain}`,
+    accountId: anonymous ? null : (result.accountId || null),
+    anonymous
+  });
+}
+
+let startTileOrder = [];
+let startPageClockTimer = null;
+
+function applyPanelLayout() {
+  const position = ["left", "right", "top", "bottom"].includes(state.settings?.panelPosition) ? state.settings.panelPosition : "top";
+  document.body.dataset.panelPosition = position;
+  const requestedWidth = Number(state.settings?.panelWidth) || 210;
+  const responsiveWidth = Math.min(requestedWidth, Math.max(170, Math.round(window.innerWidth * 0.34)));
+  document.documentElement.style.setProperty("--session-panel-width", `${responsiveWidth}px`);
+  document.documentElement.style.setProperty("--group-name-width", `${state.settings?.groupNameMaxLength || 24}ch`);
+  document.documentElement.style.setProperty("--tab-name-width", `${state.settings?.tabNameMaxLength || 26}ch`);
+  requestViewBounds();
+}
+
+// Resizable side rail. The width is previewed live and persisted once on release.
+const panelResizeHandle = document.getElementById("panelResizeHandle");
+let panelResizeState = null;
+function clampPanelWidth(value) {
+  return Math.max(170, Math.min(360, Math.round(value), Math.round(window.innerWidth * 0.45)));
+}
+if (panelResizeHandle) {
+  panelResizeHandle.addEventListener("pointerdown", event => {
+    const position = document.body.dataset.panelPosition;
+    if (event.button !== 0 || !['left', 'right'].includes(position) || document.body.classList.contains("internal-page-open")) return;
+    event.preventDefault();
+    const width = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--session-panel-width")) || 210;
+    panelResizeState = { pointerId: event.pointerId, position, width };
+    document.body.classList.add("panel-resizing");
+    panelResizeHandle.setPointerCapture(event.pointerId);
+  });
+  panelResizeHandle.addEventListener("pointermove", event => {
+    if (!panelResizeState || panelResizeState.pointerId !== event.pointerId) return;
+    const raw = panelResizeState.position === "left" ? event.clientX : window.innerWidth - event.clientX;
+    const width = clampPanelWidth(raw);
+    document.documentElement.style.setProperty("--session-panel-width", `${width}px`);
+    requestViewBounds();
+  });
+  const finishPanelResize = async event => {
+    if (!panelResizeState || (event && panelResizeState.pointerId !== event.pointerId)) return;
+    const width = clampPanelWidth(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--session-panel-width")) || panelResizeState.width);
+    panelResizeState = null;
+    document.body.classList.remove("panel-resizing");
+    try {
+      state = await api.updateSettings({ panelWidth: width });
+      applyPanelLayout();
+    } catch (error) {
+      applyPanelLayout();
+      showToast(error.message || "Не удалось сохранить ширину панели.");
+    }
+  };
+  panelResizeHandle.addEventListener("pointerup", finishPanelResize);
+  panelResizeHandle.addEventListener("pointercancel", finishPanelResize);
+  panelResizeHandle.addEventListener("lostpointercapture", event => {
+    if (panelResizeState) finishPanelResize(event);
+  });
+  panelResizeHandle.addEventListener("keydown", event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const position = document.body.dataset.panelPosition;
+    if (!['left', 'right'].includes(position)) return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowRight' ? 12 : -12;
+    const current = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--session-panel-width")) || 210;
+    const width = clampPanelWidth(current + (position === 'right' ? -delta : delta));
+    document.documentElement.style.setProperty("--session-panel-width", `${width}px`);
+    requestViewBounds();
+    clearTimeout(panelResizeHandle._saveTimer);
+    panelResizeHandle._saveTimer = setTimeout(async () => {
+      state = await api.updateSettings({ panelWidth: width });
+      applyPanelLayout();
+    }, 350);
+  });
+}
+
+function startTileKey(tile) { return `${tile.type}:${tile.id}`; }
+
+function currentStartTiles() {
+  const configured = Array.isArray(state.settings?.startTiles) ? state.settings.startTiles : [];
+  const valid = configured.filter(tile => tile.type === "group"
+    ? state.groups.some(group => group.id === tile.id)
+    : state.groups.some(group => group.tabs.some(tab => tab.id === tile.id)));
+  const lookup = new Map(valid.map(tile => [startTileKey(tile), tile]));
+  const savedOrder = state.settings?.saveStartTilesPosition ? (state.settings?.startTileOrder || []) : [];
+  const order = startTileOrder.length ? startTileOrder : (savedOrder.length ? savedOrder : valid.map(startTileKey));
+  const result = order.map(key => lookup.get(key)).filter(Boolean);
+  for (const tile of valid) if (!result.some(item => startTileKey(item) === startTileKey(tile))) result.push(tile);
+  return result;
+}
+
+async function persistStartTiles(tiles, order = startTileOrder) {
+  const settings = { ...(state.settings || {}), startTiles: tiles };
+  if (settings.saveStartTilesPosition) settings.startTileOrder = order;
+  state = await api.updateSettings(settings);
+  render();
+}
+
+async function addStartTile(type, id) {
+  const tiles = currentStartTiles().map(tile => ({ type: tile.type, id: tile.id, x: tile.x ?? null, y: tile.y ?? null }));
+  if (tiles.some(tile => tile.type === type && tile.id === id)) return showToast("Эта плитка уже добавлена.");
+  const next = [...tiles, { type, id }];
+  const key = `${type}:${id}`;
+  startTileOrder = [...startTileOrder.filter(item => item !== key), key];
+  await persistStartTiles(next, startTileOrder);
+  if (!els.appPage.hidden && document.body.classList.contains("start-page-open")) renderStartPageTiles();
+}
+
+async function removeStartTile(type, id) {
+  const tiles = currentStartTiles().filter(tile => !(tile.type === type && tile.id === id));
+  const key = `${type}:${id}`;
+  startTileOrder = startTileOrder.filter(item => item !== key);
+  await persistStartTiles(tiles, startTileOrder);
+  if (!els.appPage.hidden && document.body.classList.contains("start-page-open")) renderStartPageTiles();
+}
+
+async function showStartPageMenu(tile = null) {
+  if (tile) {
+    const result = await showModalDialog({
+      title: tile.type === "group" ? "Плитка группы" : "Плитка вкладки",
+      buttons: [
+        { label: "Убрать плитку", value: "remove", danger: true, primary: true },
+        { label: "Отмена", value: null }
+      ]
+    });
+    if (result === "remove") await removeStartTile(tile.type, tile.id);
+    return;
+  }
+  const result = await showModalDialog({
+    title: "Добавить плитку",
+    buttons: [
+      { label: "Добавить группу", value: "group", primary: true },
+      { label: "Добавить вкладку", value: "tab" },
+      { label: "Отмена", value: null }
+    ]
+  });
+  if (result === "group") {
+    const options = state.groups.map(group => ({ value: group.id, label: group.name }));
+    if (!options.length) return showToast("Сначала создайте группу.");
+    const selection = await showModalDialog({ title: "Выбрать группу", fields: [{ name: "id", label: "Группа", type: "select", options }], buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "submit", primary: true }] });
+    if (selection?.id) await addStartTile("group", selection.id);
+  } else if (result === "tab") {
+    const pairs = state.groups.flatMap(group => group.tabs.map(tab => ({ group, tab })));
+    if (!pairs.length) return showToast("Нет вкладок для добавления.");
+    const options = pairs.map(({ group, tab }) => ({ value: tab.id, label: `${group.name} — ${tab.name}` }));
+    const selection = await showModalDialog({ title: "Выбрать вкладку", fields: [{ name: "id", label: "Вкладка", type: "select", options }], buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "submit", primary: true }] });
+    if (selection?.id) await addStartTile("tab", selection.id);
+  }
+}
+
+function renderStartPageTiles() {
+  const container = els.appPage.querySelector(".start-tiles");
+  if (!container) return;
+  container.replaceChildren();
+  const tiles = currentStartTiles();
+  if (!tiles.length) {
+    const hint = document.createElement("p");
+    hint.className = "start-page-hint";
+    hint.textContent = "Щёлкни правой кнопкой мыши, чтобы добавить группы и вкладки.";
+    container.append(hint);
+  }
+  for (const tile of tiles) {
+    const group = tile.type === "group" ? state.groups.find(item => item.id === tile.id) : null;
+    let tab = null;
+    if (tile.type === "tab") for (const candidate of state.groups) { tab = candidate.tabs.find(item => item.id === tile.id) || tab; }
+    const source = group || tab;
+    if (!source) continue;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "start-tile";
+    card.draggable = false;
+    const linkedAccount = tab?.accountId ? (state.accounts || []).find(account => account.id === tab.accountId) : null;
+    const parentGroup = tab ? state.groups.find(item => item.tabs.some(candidate => candidate.id === tab.id)) : null;
+    const sourceColor = tab ? tabBehavior.resolveTabColor(tab, linkedAccount, parentGroup) : (group.color || "#64748b");
+    card.style.setProperty("--item-color", sourceColor);
+    if (Number.isFinite(tile.x) && Number.isFinite(tile.y)) { card.style.left = `${tile.x}px`; card.style.top = `${tile.y}px`; }
+    else { const index = tiles.findIndex(item => startTileKey(item) === startTileKey(tile)); card.style.left = `${24 + (index % 5) * 158}px`; card.style.top = `${24 + Math.floor(index / 5) * 132}px`; }
+    const icon = document.createElement("span"); icon.className = "start-tile-icon"; icon.textContent = group ? "▦" : "◫";
+    const title = document.createElement("span"); title.className = "start-tile-title"; title.textContent = source.name;
+    card.append(icon, title);
+    if (tab) {
+      const meta = document.createElement("span"); meta.className = "start-tile-meta";
+      meta.textContent = parentGroup?.name || ""; card.append(meta);
+      if (linkedAccount) { const accountLine = document.createElement("span"); accountLine.className = "start-tile-meta"; accountLine.textContent = linkedAccount.email; card.append(accountLine); }
+    }
+    let drag = null;
+    card.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || event.detail > 1) return;
+      const rect = card.getBoundingClientRect(); const areaRect = container.getBoundingClientRect();
+      drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top, areaRect };
+      card.setPointerCapture(event.pointerId);
+    });
+    card.addEventListener("pointermove", event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const x = Math.max(0, Math.min(container.clientWidth - card.offsetWidth, event.clientX - drag.areaRect.left - drag.dx));
+      const y = Math.max(0, Math.min(container.clientHeight - card.offsetHeight, event.clientY - drag.areaRect.top - drag.dy));
+      card.style.left = `${x}px`; card.style.top = `${y}px`;
+    });
+    card.addEventListener("pointerup", event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const x = Math.round(parseFloat(card.style.left) || 0), y = Math.round(parseFloat(card.style.top) || 0); drag = null;
+      if (state.settings?.saveStartTilesPosition) {
+        const updated = currentStartTiles().map(item => startTileKey(item) === startTileKey(tile) ? { ...item, x, y } : item);
+        run(() => persistStartTiles(updated, startTileOrder));
+      }
+    });
+    card.addEventListener("dblclick", () => {
+      if (group) run(() => api.activateGroup({ groupId: group.id }));
+      else run(() => api.activateTab({ tabId: tab.id }));
+      closeStartPage();
+    });
+    card.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); run(() => showStartPageMenu(tile)); });
+    card.addEventListener("dragstart", event => {
+      event.dataTransfer.setData("text/start-tile", startTileKey(tile));
+      event.dataTransfer.effectAllowed = "move";
+    });
+    card.addEventListener("dragover", event => event.preventDefault());
+    card.addEventListener("drop", event => {
+      event.preventDefault();
+      const dragged = event.dataTransfer.getData("text/start-tile");
+      const order = currentStartTiles().map(startTileKey);
+      const from = order.indexOf(dragged), to = order.indexOf(startTileKey(tile));
+      if (from < 0 || to < 0 || from === to) return;
+      const [moved] = order.splice(from, 1); order.splice(to, 0, moved);
+      startTileOrder = order;
+      if (state.settings?.saveStartTilesPosition) run(() => persistStartTiles(currentStartTiles(), order));
+      else renderStartPageTiles();
+    });
+    container.append(card);
+  }
+}
+
+async function openAllTabsOverview() {
+  if (startPageClockTimer) clearInterval(startPageClockTimer);
+  startPageClockTimer = null;
+  const english = state.settings?.language === "en";
+  const page = els.appPage;
+  page.replaceChildren();
+  page.className = "app-page tabs-overview-page";
+
+  const header = document.createElement("header");
+  header.className = "app-page-header overview-header";
+  const back = document.createElement("button");
+  back.className = "app-page-back"; back.type = "button";
+  back.textContent = "←"; back.title = english ? "Back" : "Назад";
+  const heading = document.createElement("h1");
+  heading.textContent = english ? "All groups and tabs" : "Все группы и вкладки";
+  const total = state.groups.reduce((sum, group) => sum + group.tabs.length, 0);
+  const count = document.createElement("span");
+  count.className = "overview-count";
+  count.textContent = `${state.groups.length} ${english ? "groups" : "групп"} · ${total} ${english ? "tabs" : "вкладок"}`;
+  const create = document.createElement("button");
+  create.className = "app-page-button primary overview-create-group";
+  create.type = "button"; create.textContent = english ? "Create group" : "Создать группу";
+  create.addEventListener("click", async () => { await createGroup(); await openAllTabsOverview(); });
+  header.append(back, heading, count, create);
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "overview-toolbar";
+  const search = document.createElement("input");
+  search.className = "overview-search"; search.type = "search";
+  search.placeholder = english ? "Search groups, tabs, accounts or addresses…" : "Поиск по группам, вкладкам, аккаунтам и адресам…";
+  search.setAttribute("aria-label", search.placeholder); toolbar.append(search);
+
+  const content = document.createElement("div");
+  content.className = "app-page-content tabs-overview-content";
+  const sections = [];
+  for (const group of state.groups) {
+    const section = document.createElement("section");
+    section.className = "app-page-section overview-group";
+    const groupHeader = document.createElement("div");
+    groupHeader.className = "overview-group-header";
+    const title = document.createElement("h2");
+    title.className = "app-page-section-title"; title.textContent = group.name;
+    title.style.borderLeft = `4px solid ${group.color || "#64748b"}`;
+    const groupActions = document.createElement("div"); groupActions.className = "overview-group-actions";
+    const openGroup = document.createElement("button");
+    openGroup.className = "app-page-button overview-open-group";
+    openGroup.textContent = english ? "Open" : "Открыть";
+    openGroup.addEventListener("click", async () => { await api.activateGroup({ groupId: group.id }); closeStartPage(); });
+    const editGroup = document.createElement("button");
+    editGroup.className = "app-page-button"; editGroup.textContent = english ? "Edit" : "Изменить";
+    editGroup.addEventListener("click", async () => { await groupMenu(group); await openAllTabsOverview(); });
+    const deleteGroup = document.createElement("button");
+    deleteGroup.className = "app-page-button danger"; deleteGroup.textContent = english ? "Delete" : "Удалить";
+    deleteGroup.addEventListener("click", async () => {
+      if (await askConfirm("Удалить группу?", `Группа «${group.name}», все её вкладки и локальные Chromium-сессии будут удалены.`, true)) {
+        await api.deleteGroup({ groupId: group.id });
+        state = await api.getState();
+        await openAllTabsOverview();
+      }
+    });
+    groupActions.append(openGroup, editGroup, deleteGroup);
+    groupHeader.append(title, groupActions);
+    section.append(groupHeader);
+
+    const tabRows = [];
+    for (const tab of group.tabs) {
+      const account = (state.accounts || []).find(item => item.id === tab.accountId);
+      const row = document.createElement("button"); row.type = "button";
+      row.className = `app-page-button overview-tab${tab.anonymous ? " overview-tab-private" : ""}`;
+      const titleText = tab.name || tab.pageTitle || tab.currentUrl || tab.url || (english ? "Untitled tab" : "Без названия");
+      const details = [];
+      if (account?.email) details.push(account.email);
+      if (tab.anonymous) details.push(english ? "Private" : "Анонимная");
+      else if (!tab.isOpen) details.push(english ? "Suspended" : "Приостановлена");
+      const label = document.createElement("span"); label.className = "overview-tab-label"; label.textContent = titleText;
+      const meta = document.createElement("small"); meta.className = "overview-tab-meta"; meta.textContent = details.join(" · ");
+      row.append(label); if (details.length) row.append(meta);
+      row.title = `${group.name} · ${tab.currentUrl || tab.url || ""}`;
+      row.addEventListener("click", async () => { await api.activateTab({ tabId: tab.id }); closeStartPage(); });
+      section.append(row);
+      tabRows.push({ element: row, searchText: `${titleText} ${account?.email || ""} ${tab.currentUrl || ""} ${tab.url || ""} ${tab.anonymous ? "private анонимная" : ""}`.toLocaleLowerCase() });
+    }
+    if (!group.tabs.length) {
+      const empty = document.createElement("p"); empty.className = "overview-tab-meta";
+      empty.textContent = english ? "No tabs in this group." : "В группе пока нет вкладок."; section.append(empty);
+    }
+    content.append(section);
+    sections.push({ element: section, groupName: group.name.toLocaleLowerCase(), tabRows });
+  }
+  const noResults = document.createElement("p");
+  noResults.className = "overview-no-results";
+  noResults.textContent = english ? "Nothing found." : "Ничего не найдено.";
+  noResults.hidden = true; content.append(noResults);
+  search.addEventListener("input", () => {
+    const query = search.value.trim().toLocaleLowerCase(); let visibleSections = 0;
+    for (const item of sections) {
+      const groupMatches = !query || item.groupName.includes(query); let visibleTabs = 0;
+      for (const row of item.tabRows) {
+        const visible = groupMatches || row.searchText.includes(query); row.element.hidden = !visible; if (visible) visibleTabs++;
+      }
+      const visible = groupMatches || visibleTabs > 0; item.element.hidden = !visible; if (visible) visibleSections++;
+    }
+    noResults.hidden = visibleSections > 0;
+  });
+  page.append(header, toolbar, content); page.hidden = false;
+  document.body.classList.add("internal-page-open", "start-page-open");
+  back.addEventListener("click", () => openStartPage());
+  const hidden = await api.setViewVisible(false).catch(() => false);
+  if (!hidden) { closeStartPage(); showToast("Не удалось открыть обзор вкладок."); return; }
+  updateClock(); startPageClockTimer = setInterval(updateClock, 1000);
+  renderStartPageTiles(); translateDom(page); applyPanelLayout(); search.focus();
+}
+
+function closeStartPage() {
+  if (startPageClockTimer) clearInterval(startPageClockTimer);
+  startPageClockTimer = null;
+  els.appPage.hidden = true;
+  els.appPage.replaceChildren();
+  document.body.classList.remove("internal-page-open", "start-page-open");
+  api.setViewVisible(true).catch(() => false);
+  applyPanelLayout();
+}
+
+async function openStartPage() {
+  if (startPageClockTimer) clearInterval(startPageClockTimer);
+  const page = els.appPage;
+  page.replaceChildren();
+  page.className = "app-page start-page";
+  const header = document.createElement("header"); header.className = "app-page-header";
+  const back = document.createElement("button"); back.className = "app-page-back"; back.type = "button"; back.textContent = "←"; back.title = "Назад";
+  const heading = document.createElement("h1"); heading.textContent = state.settings?.language === "en" ? "Browser start page" : "Стартовая страница";
+  header.append(back, heading);
+  const content = document.createElement("div"); content.className = "app-page-content start-page-content";
+  const overviewButton = document.createElement("button"); overviewButton.className = "app-page-button start-overview-button"; overviewButton.textContent = "Все группы и вкладки";
+  overviewButton.addEventListener("click", () => openAllTabsOverview());
+  const clockBlock = document.createElement("section"); clockBlock.className = "start-clock-block";
+  const clock = document.createElement("div"); clock.className = "start-clock";
+  const date = document.createElement("div"); date.className = "start-date";
+  const weekday = document.createElement("div"); weekday.className = "start-weekday";
+  clockBlock.append(clock, date, weekday);
+  const tileBox = document.createElement("section"); tileBox.className = "start-tiles";
+  tileBox.addEventListener("contextmenu", event => { event.preventDefault(); run(() => showStartPageMenu()); });
+  content.append(clockBlock, overviewButton, tileBox);
+  page.append(header, content);
+  page.hidden = false;
+  document.body.classList.add("internal-page-open", "start-page-open");
+  back.addEventListener("click", closeStartPage);
+  const updateClock = () => {
+    const now = new Date();
+    clock.textContent = now.toLocaleTimeString(state.settings?.language === "en" ? "en-GB" : "ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    date.textContent = now.toLocaleDateString(state.settings?.language === "en" ? "en-GB" : "ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    weekday.textContent = now.toLocaleDateString(state.settings?.language === "en" ? "en-GB" : "ru-RU", { weekday: "long" });
+  };
+  updateClock();
+  startPageClockTimer = setInterval(updateClock, 1000);
+  renderStartPageTiles();
+  translateDom(page);
+  const hidden = await api.setViewVisible(false).catch(() => false);
+  if (!hidden) { closeStartPage(); showToast("Не удалось открыть стартовую страницу."); return; }
+  applyPanelLayout();
+}
+
+function requestViewBounds() {
+  const area = document.getElementById("browserArea");
+  if (!area) return;
+  // Native WebContentsView bounds are calculated in the main process
+  // to avoid DPI scaling and DOM/native coordinate mismatches.
+  const panelWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--session-panel-width"));
+  api.setViewBounds(Number.isFinite(panelWidth) ? { panelWidth } : {});
+}
+
+
+// Credentials are offered contextually by Chromium field focus; no hotkey or toolbar fill action.
+
+els.addGroup.addEventListener("click", () => run(createGroup));
+els.emptyCreateGroup.addEventListener("click", () => run(createGroup));
+els.allTabsButton.addEventListener("click", () => run(openAllTabsOverview));
+for (const rail of [els.groups, els.tabs]) {
+  rail.addEventListener("wheel", event => {
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      const position = document.body.dataset.panelPosition || "top";
+      if (position === "left" || position === "right") rail.scrollTop += event.deltaY;
+      else rail.scrollLeft += event.deltaY;
+      event.preventDefault();
+    }
+  }, { passive: false });
+}
+const welcomeHelp = document.getElementById("welcomeHelp");
+if (welcomeHelp) welcomeHelp.addEventListener("click", () => run(showGettingStarted));
+els.addTab.addEventListener("click", () => run(createTab));
+els.addTab.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  const group = activeGroup();
+  if (!group) return;
+  run(async () => {
+    const result = await showModalDialog({ title: "Анонимная вкладка", message: "Будет создана временная изолированная сессия без обычных cookies и авторизаций.", buttons: [{ label: "Создать", value: "create", primary: true }, { label: "Отмена", value: null }] });
+    if (result === "create") await api.createTab({ groupId: group.id, url: group.type === "normal-browser" ? (group.newTabUrl || group.homeUrl || group.url) : group.url, anonymous: true });
+  });
+});
+els.back.addEventListener("click", () => api.back());
+els.forward.addEventListener("click", () => api.forward());
+els.reload.addEventListener("click", () => api.reload());
+els.home.addEventListener("click", () => {
+  const tab = activeTab(); const group = activeGroup();
+  if (!tab || !group) return showToast("Сначала откройте вкладку.");
+  run(() => api.navigate({ tabId: tab.id, url: group.homeUrl || group.url }));
+});
+els.startPage.addEventListener("click", () => run(openStartPage));
+els.addressForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const tab = activeTab();
+  if (!tab) return showToast("Сначала откройте вкладку.");
+  run(() => api.navigate({ tabId: tab.id, url: els.address.value }));
+});
+function isChromeEditableElement(element) {
+  if (!element || element.nodeType !== Node.ELEMENT_NODE) return false;
+  const tag = String(element.tagName || "").toLowerCase();
+  const type = String(element.type || "").toLowerCase();
+  return tag === "textarea" || tag === "select"
+    || (tag === "input" && !["button", "submit", "reset", "checkbox", "radio", "color", "file", "image"].includes(type))
+    || element.isContentEditable === true
+    || element.getAttribute?.("role") === "textbox"
+    || element.getAttribute?.("aria-multiline") === "true";
+}
+function reportChromeEditableFocus() {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  api.setChromeEditableFocus(isChromeEditableElement(element));
+}
+document.addEventListener("focusin", reportChromeEditableFocus, true);
+document.addEventListener("focusout", () => setTimeout(reportChromeEditableFocus, 0), true);
+window.addEventListener("focus", reportChromeEditableFocus);
+window.addEventListener("blur", () => api.setChromeEditableFocus(false));
+reportChromeEditableFocus();
+
+document.getElementById("accountsButton").addEventListener("click", () => run(accountsManager));
+document.getElementById("minimizeWindow").addEventListener("click", () => api.minimizeWindow());
+document.getElementById("maximizeWindow").addEventListener("click", () => api.toggleMaximizeWindow());
+document.getElementById("closeWindow").addEventListener("click", () => api.closeWindow());
+const maximizeButton = document.getElementById("maximizeWindow");
+function renderWindowMaximizeState(maximized) {
+  maximizeButton.textContent = maximized ? "❐" : "□";
+  maximizeButton.title = maximized ? "Восстановить" : "Развернуть";
+  maximizeButton.setAttribute("aria-label", maximizeButton.title);
+}
+api.isWindowMaximized().then(renderWindowMaximizeState).catch(() => {});
+api.onWindowMaximizeState(renderWindowMaximizeState);
+async function permissionsManager() {
+  const current = await api.listPermissions();
+  const options = [
+    { value: "ask", label: state.settings?.language === "en" ? "Ask every time" : "Спрашивать каждый раз" },
+    { value: "allow", label: state.settings?.language === "en" ? "Allow" : "Разрешить" },
+    { value: "deny", label: state.settings?.language === "en" ? "Block" : "Запретить" }
+  ];
+  const fields = current.permissions.map(permission => ({
+    name: permission.name, label: permission.label, type: "select", value: permission.value, options
+  }));
+  const result = await showDialog({
+    title: state.settings?.language === "en" ? "Website permissions" : "Разрешения сайта",
+    message: `${current.origin} · ${state.settings?.language === "en" ? "Rules apply only to this Chromium session." : "Правила действуют только для текущей Chromium-сессии."}`,
+    fields,
+    buttons: [
+      { label: state.settings?.language === "en" ? "Cancel" : "Отмена", value: null },
+      { label: state.settings?.language === "en" ? "Save" : "Сохранить", value: "submit", primary: true }
+    ]
+  });
+  if (result) {
+    await api.updatePermissions(result);
+    showToast(state.settings?.language === "en" ? "Website permissions saved." : "Разрешения сайта сохранены.");
+  }
+}
+
+async function allPermissionsManager() {
+  const rules = await api.listAllPermissions();
+  const english = state.settings?.language === "en";
+  if (!rules.length) {
+    showToast(english ? "No saved website permission rules." : "Сохранённых разрешений сайтов пока нет.");
+    return;
+  }
+  const options = [
+    { value: "ask", label: english ? "Ask every time" : "Спрашивать каждый раз" },
+    { value: "allow", label: english ? "Allow" : "Разрешить" },
+    { value: "deny", label: english ? "Block" : "Запретить" }
+  ];
+  const fields = rules.map((rule, index) => ({
+    name: `permission_${index}`,
+    label: `${rule.sessionLabel} · ${rule.origin} · ${rule.label}${rule.anonymous ? (english ? " · temporary" : " · временная") : ""}`,
+    type: "select",
+    value: rule.value,
+    options
+  }));
+  const result = await showDialog({
+    title: english ? "All website permissions" : "Все разрешения сайтов",
+    message: english
+      ? "Rules are kept separately for each Chromium session. Set a rule to Ask every time to remove the saved decision."
+      : "Правила хранятся отдельно для каждой Chromium-сессии. Значение «Спрашивать каждый раз» удаляет сохранённое решение.",
+    fields,
+    buttons: [
+      { label: english ? "Cancel" : "Отмена", value: null },
+      { label: english ? "Save changes" : "Сохранить изменения", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return;
+  const updates = rules.map((rule, index) => ({
+    sessionKey: rule.sessionKey,
+    origin: rule.origin,
+    name: rule.name,
+    value: result[`permission_${index}`] || "ask"
+  }));
+  await api.updatePermissionRules(updates);
+  showToast(english ? "Website permissions updated." : "Разрешения сайтов обновлены.");
+}
+
+async function settingsManager() {
+  const current = state.settings || {};
+  const result = await showDialog({
+    title: "Настройки браузера", pageClass: "settings-page", sidebarNavigation: true,
+    sections: [
+      { title: "Основные", fields: [
+        { name: "theme", label: "Тема оформления", type: "select", value: current.theme || "dark", options: [{ value: "dark", label: "Тёмная" }, { value: "light", label: "Светлая" }] },
+        { name: "language", label: "Язык интерфейса", type: "select", value: current.language || "ru", options: [{ value: "ru", label: "Русский" }, { value: "en", label: "English" }] },
+        { name: "openStartPageOnStartup", label: "Открывать стартовую страницу при запуске", type: "checkbox", value: current.openStartPageOnStartup !== false }
+      ], buttons: [{ label: "Сохранить настройки", value: "submit", primary: true, fullWidth: true }] },
+      { title: "Оформление", fields: [
+        { name: "zoom", label: "Масштаб веб-страниц", type: "select", value: String(current.zoom || 1), options: [{ value: "0.75", label: "75%" }, { value: "0.9", label: "90%" }, { value: "1", label: "100%" }, { value: "1.1", label: "110%" }, { value: "1.25", label: "125%" }, { value: "1.5", label: "150%" }] },
+        { name: "panelPosition", label: "Положение панели групп и вкладок", type: "select", value: current.panelPosition || "top", options: [{ value: "top", label: "Сверху" }, { value: "bottom", label: "Снизу" }, { value: "left", label: "Слева" }, { value: "right", label: "Справа" }] },
+        { name: "panelWidth", label: "Ширина боковой панели", type: "number", min: 170, max: 360, value: current.panelWidth || 210 },
+        { name: "uiColor", label: "Цвет интерфейса (HEX)", type: "color", value: current.uiColor || "#8999f7" },
+        { name: "groupNameMaxLength", label: "Максимум символов в названии группы", type: "number", min: 8, max: 60, value: current.groupNameMaxLength || 24 },
+        { name: "tabNameMaxLength", label: "Максимум символов в названии вкладки", type: "number", min: 8, max: 60, value: current.tabNameMaxLength || 26 }
+      ] },
+      { title: "Вкладки и группы", fields: [
+        { name: "autoSuspendEnabled", label: "Автоматически приостанавливать неактивные вкладки", type: "checkbox", value: Boolean(current.autoSuspendEnabled) },
+        { name: "autoSuspendMinutes", label: "Время бездействия (минуты)", type: "number", min: 1, max: 1440, value: current.autoSuspendMinutes || 30 },
+        { name: "saveStartTilesPosition", label: "Сохранять расположение плиток рабочего стола", type: "checkbox", value: current.saveStartTilesPosition !== false }
+      ] },
+      { title: "Аккаунты", layout: "vertical", buttons: [
+        { label: "Открыть менеджер аккаунтов", value: "accounts", fullWidth: true }
+      ] },
+      { title: "Импорт и экспорт", layout: "vertical", buttons: [
+        { label: "Экспорт данных", value: "export", fullWidth: true },
+        { label: "Импорт данных", value: "import", fullWidth: true }
+      ] },
+      { title: "Конфиденциальность", layout: "vertical", buttons: [
+        { label: "Настроить разрешения текущего сайта", value: "permissions", fullWidth: true },
+        { label: "Управление всеми разрешениями сайтов", value: "all-permissions", fullWidth: true },
+        { label: "Очистить данные сайтов", value: "clear-data", danger: true, fullWidth: true }
+      ] },
+      { title: "Дополнительно", layout: "vertical", buttons: [
+        { label: "Очистить кэш", value: "clear-cache", fullWidth: true },
+        { label: "О браузере", value: "about", link: true }
+      ] }
+    ]
+  });
+  if (!result) return;
+  if (result.theme) {
+    state = await api.updateSettings({
+      ...result,
+      zoom: Number(result.zoom) || 1,
+      autoSuspendMinutes: Number(result.autoSuspendMinutes) || 30
+    });
+    applyTheme();
+    applyPanelLayout();
+    showToast("Настройки сохранены.");
+    return;
+  }
+  if (result.action === "about") return aboutDialog();
+  if (result.action === "accounts") return accountsManager();
+  if (result.action === "permissions") return permissionsManager();
+  if (result.action === "all-permissions") return allPermissionsManager();
+  if (result.action === "clear-cache") {
+    if (await askConfirm("Очистить кэш?", "Будет очищен только кэш сайтов. Cookies, авторизации, аккаунты и настройки останутся.", true)) {
+      await api.clearCache(); showToast("Кэш очищен.");
+    }
+  } else if (result.action === "clear-data") {
+    if (await askConfirm("Очистить данные сайтов?", "Будут удалены cookies, авторизации, Local Storage, IndexedDB, кэш и другие данные сайтов во всех вкладках и группах. Сами группы, вкладки, их названия и аккаунты в менеджере аккаунтов сохранятся. После очистки на сайтах потребуется войти заново.", true)) {
+      await api.clearSiteData(); showToast("Данные сайтов очищены.");
+    }
+  } else if (result.action === "export") {
+    const inventory = await api.backupInventory();
+    const fields = [
+      { name: "includeGroups", label: "Группы и вкладки", type: "checkbox", value: inventory.groups.length > 0 },
+      { name: "includeTabs", label: "Включать вкладки выбранных групп", type: "checkbox", value: true },
+      { name: "includeAccounts", label: "Аккаунты", type: "checkbox", value: inventory.accounts.length > 0 },
+      { name: "includePasswords", label: "Логины и пароли аккаунтов", type: "checkbox", value: false },
+      { name: "includeSettings", label: "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
+      { name: "includeSessionData", label: "Cookies и данные сессий Chromium", type: "checkbox", value: false },
+      { type: "heading", label: "Группы и вкладки" }
+    ];
+    for (const group of inventory.groups) {
+      const english = state.settings?.language === "en";
+      fields.push({ name: `group_${group.id}`, label: `${english ? "Group" : "Группа"}: ${group.name} · ${group.tabs.length} ${english ? "tabs" : "вкладок"}${group.type === "normal-browser" ? (english ? " · regular browser" : " · обычный браузер") : ""}`, type: "checkbox", value: true });
+      for (const tab of group.tabs) {
+        fields.push({ name: `tab_${tab.id}`, label: `${english ? "Tab" : "Вкладка"}: ${tab.name}`, type: "checkbox", value: true });
+      }
+    }
+    fields.push({ type: "heading", label: "Аккаунты" });
+    for (const account of inventory.accounts) {
+      fields.push({ name: `account_${account.id}`, label: `${state.settings?.language === "en" ? "Account" : "Аккаунт"}: ${account.email}`, type: "checkbox", value: true });
+    }
+    const english = state.settings?.language === "en";
+    const hasSharedSessionGroups = inventory.groups.some(group => group.type === "normal-browser");
+    const backupMessage = english
+      ? `Select categories and individual records. Passwords, cookies and Chromium profile data are included only when explicitly selected. The archive is encrypted with your password. The app restarts first; the archive is created only after the previous Chromium process has fully exited. Cache and transient lock files are omitted, while SQLite journals and LevelDB logs are preserved.${hasSharedSessionGroups ? "\n\nImportant: tabs in a regular-browser group share one Chromium profile. When session data is selected, the complete shared profile of each selected group is exported, even if only some of its tabs are checked." : ""}`
+      : `Отметь категории и отдельные записи. Пароли, Cookies и данные профилей Chromium попадут в архив только при явном выборе. Архив будет зашифрован паролем. Сначала приложение перезапустится; архив создастся только после полного завершения предыдущего процесса Chromium. Кэш и временные файлы блокировок исключаются, а журналы SQLite и LevelDB сохраняются.${hasSharedSessionGroups ? "\n\nВажно: вкладки группы «Обычный браузер» используют общий профиль Chromium. При выборе данных сессии экспортируется весь общий профиль каждой выбранной группы, даже если отмечены не все её вкладки." : ""}`;
+    const selection = await showModalDialog({
+      title: "Состав резервной копии",
+      message: backupMessage,
+      fields,
+      buttons: [{ label: "Отмена", value: null }, { label: "Продолжить", value: "submit", primary: true }]
+    });
+    if (selection) {
+      selection.groupIds = inventory.groups.filter(group => selection[`group_${group.id}`] === true).map(group => group.id);
+      selection.tabIds = inventory.groups.flatMap(group => group.tabs.filter(tab => selection[`tab_${tab.id}`] === true).map(tab => tab.id));
+      selection.accountIds = inventory.accounts.filter(account => selection[`account_${account.id}`] === true).map(account => account.id);
+      selection.includeGroups = selection.includeGroups === true && selection.groupIds.length > 0;
+      selection.includeTabs = selection.includeGroups && selection.includeTabs === true;
+      selection.includeAccounts = selection.includeAccounts === true && selection.accountIds.length > 0;
+      selection.includePasswords = selection.includeAccounts && selection.includePasswords === true;
+      selection.includeSettings = selection.includeSettings === true;
+      selection.includeSessionData = selection.includeGroups && selection.includeTabs && selection.includeSessionData === true;
+      if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings) {
+        showToast("Выбери хотя бы одну категорию данных.");
+        return;
+      }
+      if (await api.exportBackup(selection)) showToast("Приложение перезапускается. Архив будет создан автоматически.");
+    }
+  } else if (result.action === "import") {
+    if (await api.importBackup()) showToast("Приложение перезапускается. Импорт будет выполнен автоматически.");
+  }
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.settings?.theme === "light" ? "light" : "dark";
+  document.documentElement.style.setProperty("--accent", state.settings?.uiColor || "#8999f7");
+  document.documentElement.style.setProperty("--accent-soft", `${state.settings?.uiColor || "#8999f7"}26`);
+  applyPanelLayout();
+  translateDom(document.body);
+}
+
+async function aboutDialog() {
+  const result = await showDialog({
+    title: "О браузере",
+    pageClass: "about-page",
+    message: "{session::browser}\nВерсия 0.12.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
+      { label: "tetrania — канал с творчеством", value: "tetrania" },
+      { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
+    ] }]
+  });
+  if (result === "tetrania" || result === "shitrania") await api.openAuthorLink(result);
+}
+
+document.getElementById("settingsButton").addEventListener("click", () => run(settingsManager));
+
+let chromeCollapsed = false;
+
+api.onStateChanged(nextState => {
+  state = nextState;
+  applyTheme();
+  render();
+  if (document.body.classList.contains("start-page-open")) renderStartPageTiles();
+});
+
+window.addEventListener("resize", requestViewBounds);
+const browserAreaElement = document.getElementById("browserArea");
+if (browserAreaElement && "ResizeObserver" in window) {
+  new ResizeObserver(() => requestViewBounds()).observe(browserAreaElement);
+}
+
+(async () => {
+  state = await api.getState();
+  chromeCollapsed = false;
+  startTileOrder = state.settings?.saveStartTilesPosition ? [...(state.settings?.startTileOrder || [])] : [];
+  applyTheme();
+  render();
+  if (state.settings?.openStartPageOnStartup !== false) openStartPage().catch(() => {});
+})();

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Браузер</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" type="image/png" href="assets/brand-mark.png">
+</head>
+<body>
+  <header class="app-header">
+    <div class="group-row">
+      <div id="groups" class="groups" aria-label="Группы"></div>
+      <button id="addGroup" class="add-group" title="Создать группу" aria-label="Создать группу">＋</button>
+    </div>
+    <div class="header-actions">
+      <button id="allTabsButton" class="icon-button" title="Все группы и вкладки" aria-label="Все группы и вкладки">☷</button>
+      <button id="settingsButton" class="icon-button" title="Настройки" aria-label="Настройки">⚙</button>
+      <button id="accountsButton" class="icon-button" title="Менеджер аккаунтов" aria-label="Менеджер аккаунтов">♙</button>
+      <div class="window-controls" aria-label="Управление окном">
+        <button id="minimizeWindow" class="window-control" title="Свернуть" aria-label="Свернуть">−</button>
+        <button id="maximizeWindow" class="window-control" title="Развернуть" aria-label="Развернуть">□</button>
+        <button id="closeWindow" class="window-control close" title="Закрыть" aria-label="Закрыть">×</button>
+      </div>
+    </div>
+    <div class="tab-row">
+      <div id="tabs" class="tabs" aria-label="Вкладки"></div>
+      <button id="addTab" class="add-tab" title="Новая вкладка" aria-label="Новая вкладка">＋</button>
+    </div>
+    <div class="navigation-row">
+      <div class="nav-buttons">
+        <button id="back" class="nav-button" title="Назад">←</button>
+        <button id="forward" class="nav-button" title="Вперёд">→</button>
+        <button id="reload" class="nav-button" title="Обновить">↻</button>
+        <button id="home" class="nav-button" title="Домой">⌂</button>
+        <button id="startPage" class="nav-button" title="Стартовая страница">▦</button>
+      </div>
+      <form id="addressForm" class="address-form">
+        <span class="address-lock">●</span>
+        <input id="address" type="text" spellcheck="false" placeholder="Адрес сайта">
+        <button type="submit" class="go-button">Перейти</button>
+      </form>
+    </div>
+  </header>
+
+  <div id="panelResizeHandle" class="panel-resize-handle" role="separator" aria-orientation="vertical" aria-label="Изменить ширину панели групп и вкладок" tabindex="0"></div>
+
+  <main id="browserArea" class="browser-area">
+    <div id="emptyState" class="empty-state">
+      <h1>Начните работу</h1>
+      <p>Создайте группу сайта или отдельное пространство браузера.</p>
+      <div class="empty-create-actions">
+        <button id="emptyCreateGroup" class="primary-button">Создать группу</button>
+      </div>
+      <button id="welcomeHelp" class="welcome-help" type="button">Как начать работу?</button>
+    </div>
+  </main>
+
+  <section id="appPage" class="app-page" hidden aria-live="polite"></section>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="tab-behavior.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>
