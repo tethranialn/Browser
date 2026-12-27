@@ -52,8 +52,10 @@ const DEFAULT_SETTINGS = {
   theme: "dark", zoom: 1, language: "ru", uiColor: "#8999f7",
   autoSuspendEnabled: false, autoSuspendMinutes: 30,
   panelPosition: "top", hidePanelOnStartup: false,
-  design: "brave", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
-  showClock: true, showClockSeconds: false, keepSignedIn: true,
+  design: "new", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
+  showClock: true, showClockSeconds: false, showBattery: false, checkUpdatesOnStart: true,
+  customColors: false, bgColor: "#111318", topBarColor: "#0f1116", panelColor: "#171a20", buttonColor: "#282e39", textColor: "#edf0f5", mutedColor: "#929baa", lineColor: "#303641", gradientFrom: "#1b1f3a", gradientTo: "#6b4fa0", hiddenWidgets: [],
+  uiFont: "", uiFontSize: 13, tabOutline: true, hiddenButtons: [], keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
   openStartPageOnStartup: true, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
 };
@@ -105,19 +107,25 @@ function startUrl(group, anonymous) {
 }
 
 function normalizeSettings(input = {}) {
-  input = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  input = withPalette(input && typeof input === "object" && !Array.isArray(input) ? input : {});
   const position = ["left", "right", "top", "bottom"].includes(input.panelPosition) ? input.panelPosition : "top";
   const minutes = Math.max(1, Math.min(1440, Number(input.autoSuspendMinutes) || 30));
   const uiColor = /^#[0-9a-f]{6}$/i.test(input.uiColor || "") ? input.uiColor : DEFAULT_SETTINGS.uiColor;
   return {
     ...DEFAULT_SETTINGS, ...input,
-    theme: input.theme === "light" ? "light" : "dark",
+    theme: ["light", "system"].includes(input.theme) ? input.theme : "dark",
     zoom: Math.min(1.5, Math.max(0.75, Number(input.zoom) || 1)),
     language: input.language === "en" ? "en" : "ru",
     searchEngine: ENGINES.includes(input.searchEngine) ? input.searchEngine : "",
     anonymousSearchEngine: ENGINES.includes(input.anonymousSearchEngine) ? input.anonymousSearchEngine : "duckduckgo",
     newTabPage: ["blank", "url"].includes(input.newTabPage) ? input.newTabPage : "search",
     newTabUrl: webAddress(input.newTabUrl),
+    ...Object.fromEntries(["bgColor", "topBarColor", "panelColor", "buttonColor", "textColor", "mutedColor", "lineColor", "gradientFrom", "gradientTo"].map(key => [key, normalizeColor(input[key], DEFAULT_SETTINGS[key])])),
+    uiFont: ["", "Arial", "Verdana", "Tahoma", "Georgia", "Consolas"].includes(input.uiFont) ? input.uiFont : "",
+    uiFontSize: Math.min(18, Math.max(11, Number(input.uiFontSize) || 13)),
+    hiddenButtons: ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton"].filter(id => input[`hide_${id}`] ?? input.hiddenButtons?.includes(id)),
+    design: ["legacy", "classic"].includes(input.design) ? "legacy" : "new",
+    hiddenWidgets: ["note", "recent", "groups", "quote"].filter(id => input[`nowidget_${id}`] ?? input.hiddenWidgets?.includes(id)),
     uiColor, panelPosition: position, autoSuspendMinutes: minutes,
     autoSuspendEnabled: input.autoSuspendEnabled === true,
     hidePanelOnStartup: input.hidePanelOnStartup === true,
@@ -129,6 +137,19 @@ function normalizeSettings(input = {}) {
     groupNameMaxLength: Math.max(8, Math.min(60, Number(input.groupNameMaxLength) || 24)),
     tabNameMaxLength: Math.max(8, Math.min(60, Number(input.tabNameMaxLength) || 26))
   };
+}
+
+// Order: bg, top bar, panel, buttons, text, muted, lines.
+const PALETTES = {
+  graphite: ["#111318", "#0f1116", "#171a20", "#282e39", "#edf0f5", "#929baa", "#303641"],
+  ocean: ["#0c1b26", "#07121a", "#12283a", "#1d3d55", "#e6f4ff", "#8fb0c4", "#27485f"],
+  plum: ["#1c1224", "#120b18", "#29193a", "#3d2755", "#f5ecff", "#b39cc8", "#4a3362"]
+};
+function withPalette(settings) {
+  const palette = PALETTES[settings.colorPreset];
+  if (!palette) return settings;
+  const keys = ["bgColor", "topBarColor", "panelColor", "buttonColor", "textColor", "mutedColor", "lineColor"];
+  return { ...settings, ...Object.fromEntries(keys.map((key, i) => [key, palette[i]])), customColors: true, colorPreset: "" };
 }
 
 function normalizeColor(value, fallback = "#64748b") {
@@ -627,6 +648,18 @@ function emitTabStatus(tabId, patch) {
 }
 
 function installContextMenu(targetWebContents, tabId, ownerView) {
+  targetWebContents.on("will-navigate", async (event, url) => {
+    if (!/^(mailto|tel):/i.test(url)) return;
+    event.preventDefault();
+    const ok = await showInternalDialog({ title: "Внешнее приложение", message: `Открыть ${url.slice(0, 200)}?`,
+      buttons: [{ label: "Отмена", value: null }, { label: "Открыть", value: "open", primary: true }] });
+    if (ok) await shell.openExternal(url);
+  });
+  targetWebContents.on("unresponsive", async () => {
+    const answer = await showInternalDialog({ title: "Страница не отвечает", message: "Подождать или перезагрузить?",
+      buttons: [{ label: "Подождать", value: null }, { label: "Перезагрузить", value: "reload", primary: true }] });
+    if (answer && !targetWebContents.isDestroyed()) { targetWebContents.forcefullyCrashRenderer(); targetWebContents.reload(); }
+  });
   targetWebContents.on("context-menu", (_event, params) => {
     const found = findTab(tabId);
     const account = found?.tab.accountId ? findAccount(found.tab.accountId) : null;
@@ -1006,17 +1039,17 @@ function layoutPageViews(panelWidthOverride) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const view = state.activeTabId ? views.get(state.activeTabId) : null;
   const [width, height] = mainWindow.getContentSize();
-  const brave = state.settings?.design !== "classic";
+  const modern = state.settings?.design !== "legacy";
   const position = state.settings?.panelPosition || "top";
   const extra = playerShown ? 30 : 0;
   // These sizes must match styles.css.
   const bars = state.settings?.showBookmarksBar === false ? 84 : 118;
-  const top = (brave ? (position === "top" ? bars : 43) : position === "top" ? 130 : 43) + extra;
+  const top = (modern ? (position === "top" ? bars : 43) : position === "top" ? 130 : 43) + extra;
   const strip = state.settings?.sidebarEnabled !== false ? STRIP : 0;
   const open = strip && sidebar.open && !appPageVisible ? SIDE_PANEL : 0;
   sidebar.layout(open ? { x: strip, y: top, width: SIDE_PANEL, height: height - top } : null);
   if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
-  const column = brave ? 230 : Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
+  const column = modern ? 230 : Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
   let bounds = { x: strip + open, y: top, width: width - strip - open, height: height - top };
   if (position === "left") { bounds.x += column; bounds.width -= column; }
   else if (position === "right") bounds.width -= column;
@@ -3465,23 +3498,26 @@ ipcMain.handle("tab:flags-menu", (event, tabId) => {
   ]).popup({ window: mainWindow });
 });
 
-ipcMain.handle("app:check-updates", async event => {
-  assertTrustedSender(event);
+async function checkUpdates(silent = false) {
   const show = (message, buttons = [{ label: "OK", value: null, primary: true }]) => showInternalDialog({ title: "Обновления", message, buttons });
   try {
     const response = await net.fetch("https://api.github.com/repos/tethranialn/Browser/releases/latest", { signal: AbortSignal.timeout(10000) });
-    if (response.status === 404) return void await show("Опубликованных релизов пока нет.");
+    if (response.status === 404) return void (silent || await show("Опубликованных релизов пока нет."));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const release = await response.json();
-    if (!isNewer(release.tag_name, app.getVersion())) return void await show(`Установлена последняя версия (${app.getVersion()}).`);
+    if (!isNewer(release.tag_name, app.getVersion())) return void (silent || await show(`Установлена последняя версия (${app.getVersion()}).`));
     const answer = await show(`Доступна версия ${release.tag_name}. Установлена ${app.getVersion()}.`,
       [{ label: "Позже", value: null }, { label: canSelfUpdate() ? "Обновить" : "Открыть страницу загрузки", value: "open", primary: true }]);
     if (answer && canSelfUpdate()) await installUpdate();
     else if (answer) await shell.openExternal("https://github.com/tethranialn/Browser/releases/latest");
   } catch (error) {
-    await show(`Не удалось проверить обновления: ${error.message}`);
+    if (!silent) await show(`Не удалось проверить обновления: ${error.message}`);
   }
-});
+}
+ipcMain.handle("app:check-updates", event => { assertTrustedSender(event); return checkUpdates(); });
+app.whenReady().then(() => setTimeout(() => {
+  if (app.isPackaged && state.settings?.checkUpdatesOnStart !== false) checkUpdates(true).catch(() => {});
+}, 10000));
 
 const notify = (title, message) => showInternalDialog({ title, message, buttons: [{ label: "OK", value: null, primary: true }] });
 const persistentTabs = () => state.groups.flatMap(group => group.tabs).filter(tab => !tab.anonymous);
@@ -3575,7 +3611,7 @@ ipcMain.handle("wallpaper", async (event, action) => {
   if (action === "menu") {
     const picked = await new Promise(resolve => {
       let value = null;
-      Menu.buildFromTemplate([["Своя картинка…", "custom"], ["Закат", "sunset"], ["Океан", "ocean"], ["Лес", "forest"], ["Без обоев", "none"]]
+      Menu.buildFromTemplate([["Своя картинка…", "custom"], ["Закат", "sunset"], ["Океан", "ocean"], ["Лес", "forest"], ["Мой градиент (цвета в настройках)", "gradient"], ["Без обоев", "none"]]
         .map(([label, id]) => ({ label, click: () => { value = id; } })))
         .popup({ window: mainWindow, callback: () => setImmediate(() => resolve(value)) });
     });
@@ -3593,13 +3629,47 @@ ipcMain.handle("wallpaper", async (event, action) => {
   }
   const name = state.settings?.wallpaper;
   if (name === "custom" && fs.existsSync(wallpaperFile())) return `url("data:image/jpeg;base64,${fs.readFileSync(wallpaperFile()).toString("base64")}") center / cover`;
+  if (name === "gradient") return `linear-gradient(160deg, ${state.settings.gradientFrom}, ${state.settings.gradientTo})`;
   return WALLPAPERS[name] || "";
 });
+
+const siteIcons = new Map();
+function siteIcon(address) {
+  const get = url => net.fetch(url, { signal: AbortSignal.timeout(4000) });
+  const image = async url => {
+    const response = await get(url);
+    const type = response.headers.get("content-type") || "";
+    const data = Buffer.from(await response.arrayBuffer());
+    return response.ok && type.startsWith("image/") && data.length < 200000 ? `data:${type};base64,${data.toString("base64")}` : "";
+  };
+  const declared = async () => {
+    const html = await (await get(address)).text();
+    const tag = html.match(/<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*>/i)?.[0];
+    const href = tag?.match(/href=["']([^"']+)["']/i)?.[1];
+    const url = href && new URL(href, address);
+    return url && /^https?:$/.test(url.protocol) ? image(url.toString()) : "";
+  };
+  if (!siteIcons.has(address)) siteIcons.set(address, image(new URL("/favicon.ico", address).toString())
+    .catch(() => "").then(icon => icon || declared()).catch(() => ""));
+  return siteIcons.get(address);
+}
 
 ipcMain.handle("sidebar", async (event, { action, url }) => {
   assertTrustedSender(event);
   const custom = state.settings.sidebarSites || [];
   if (action === "toggle" && [...sidebar.sites.map(site => site[1]), ...custom].includes(url)) sidebar.toggle(url);
+  if (action === "menu" && custom.includes(url)) {
+    const remove = await new Promise(done => {
+      let picked = false;
+      Menu.buildFromTemplate([{ label: "Удалить из боковой панели", click: () => { picked = true; } }])
+        .popup({ window: mainWindow, callback: () => setImmediate(() => done(picked)) });
+    });
+    if (remove) {
+      if (sidebar.open === url) sidebar.toggle(url);
+      state.settings.sidebarSites = custom.filter(site => site !== url);
+      saveState();
+    }
+  }
   if (action === "add") {
     const result = await showInternalDialog({ title: "Свой сайт в боковой панели", fields: [{ name: "url", label: "Адрес", type: "text", required: true }],
       buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "add", primary: true }] });
@@ -3609,7 +3679,8 @@ ipcMain.handle("sidebar", async (event, { action, url }) => {
     }
   }
   updateActiveViewBounds();
-  return [...sidebar.sites, ...(state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])].map(([name, address]) => ({ name, url: address, open: sidebar.open === address }));
+  const all = [...sidebar.sites, ...(state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])];
+  return Promise.all(all.map(async ([name, address]) => ({ name, url: address, open: sidebar.open === address, icon: await siteIcon(address) })));
 });
 
 ipcMain.handle("player", async (event, action) => {

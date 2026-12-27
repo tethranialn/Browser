@@ -169,9 +169,9 @@ function render() {
   els.groups.replaceChildren();
   els.tabs.replaceChildren();
 
-  const brave = state.settings?.design !== "classic";
+  const modern = state.settings?.design !== "legacy";
   const main = state.groups.find(item => item.type === "normal-browser");
-  state.groups.filter(group => !brave || (group !== main && !group.barHidden)).forEach(group => {
+  state.groups.filter(group => !modern || (group !== main && !group.barHidden)).forEach(group => {
     const chip = document.createElement("button");
     chip.className = `group-chip${group.id === state.activeGroupId ? " active" : ""}${group.type === "normal-browser" ? " normal-browser-group" : ""}`;
     chip.draggable = true;
@@ -202,7 +202,7 @@ function render() {
       chip.append(grip, browserMark, label, settings);
     } else chip.append(grip, label, settings);
     chip.addEventListener("click", () => run(() => api.activateGroup({ groupId: group.id })));
-    if (brave) chip.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: group.id, place: "bar" }); });
+    if (modern) chip.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: group.id, place: "bar" }); });
     chip.addEventListener("dragstart", event => {
       event.dataTransfer.setData("text/group-id", group.id);
       event.dataTransfer.effectAllowed = "move";
@@ -220,9 +220,9 @@ function render() {
   // A group opens in the strip when it becomes active; after that the label collapses it.
   if (group && group.id !== lastActiveGroupId) expandedGroups.add(group.id);
   lastActiveGroupId = group?.id || null;
-  const strip = !brave ? (group ? [group] : []) : [...(main ? [main] : []), ...state.groups.filter(item => item !== main && (!item.stripHidden || item === group))];
+  const strip = !modern ? (group ? [group] : []) : [...(main ? [main] : []), ...state.groups.filter(item => item !== main && (!item.stripHidden || item === group))];
   strip.forEach(current => {
-    const grouped = brave && current !== main;
+    const grouped = modern && current !== main;
     const open = !grouped || expandedGroups.has(current.id);
     if (grouped) {
       const label = Object.assign(document.createElement("button"), { className: "strip-group", textContent: current.name, title: "Щелчок: развернуть или свернуть. Правая кнопка: меню группы" });
@@ -351,8 +351,8 @@ function render() {
   lock.textContent = shownUrl.startsWith("https://") ? "🔒" : insecure ? "⚠" : "●";
   lock.title = shownUrl.startsWith("https://") ? "Соединение зашифровано (HTTPS)" : insecure ? "Соединение не защищено (HTTP)" : "";
   els.emptyState.style.display = current ? "none" : "flex";
-  els.addTab.disabled = !group && !brave;
-  els.addTab.title = brave ? "Новая вкладка" : group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
+  els.addTab.disabled = !group && !modern;
+  els.addTab.title = modern ? "Новая вкладка" : group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
   translateDom(document.body);
   requestViewBounds();
   requestAnimationFrame(() => {
@@ -969,7 +969,7 @@ async function accountsManager() {
 }
 
 async function deleteTabFromGroup(tab, group) {
-  const ordinary = state.settings?.design !== "classic" && group === state.groups.find(item => item.type === "normal-browser");
+  const ordinary = state.settings?.design !== "legacy" && group === state.groups.find(item => item.type === "normal-browser");
   if (!ordinary && tabBehavior.requiresTabDeletionConfirmation(group)) {
     const confirmed = await askConfirm("Удалить вкладку?", `Будут удалены вкладка «${tab.name}» и её локальные данные авторизации.`, true);
     if (!confirmed) return;
@@ -1460,7 +1460,7 @@ function requestViewBounds() {
 
 // Credentials are offered contextually by Chromium field focus; no hotkey or toolbar fill action.
 
-els.addGroup.addEventListener("click", () => run(state.settings?.design === "classic" ? createGroup : createIsolatedGroup));
+els.addGroup.addEventListener("click", () => run(state.settings?.design === "legacy" ? createGroup : createIsolatedGroup));
 els.emptyCreateGroup.addEventListener("click", () => run(createGroup));
 els.allTabsButton.addEventListener("click", () => run(openAllTabsOverview));
 for (const rail of [els.groups, els.tabs]) {
@@ -1477,7 +1477,7 @@ const welcomeHelp = document.getElementById("welcomeHelp");
 if (welcomeHelp) welcomeHelp.addEventListener("click", () => run(showGettingStarted));
 async function newOrdinaryTab() {
   const main = state.groups.find(item => item.type === "normal-browser");
-  if (state.settings?.design === "classic") return createTab();
+  if (state.settings?.design === "legacy") return createTab();
   if (!main) return openOrdinaryBrowser();
   await api.createTab({ groupId: main.id });
 }
@@ -1667,7 +1667,7 @@ async function settingsManager() {
     title: "Настройки браузера", pageClass: "settings-page", sidebarNavigation: true,
     sections: [
       { title: "Основные", fields: [
-        { name: "theme", label: "Тема оформления", type: "select", value: current.theme || "dark", options: [{ value: "dark", label: "Тёмная" }, { value: "light", label: "Светлая" }] },
+        { name: "theme", label: "Тема оформления", type: "select", value: current.theme || "dark", options: [{ value: "dark", label: "Тёмная" }, { value: "light", label: "Светлая" }, { value: "system", label: "Как в системе" }] },
         { name: "language", label: "Язык интерфейса", type: "select", value: current.language || "ru", options: [{ value: "ru", label: "Русский" }, { value: "en", label: "English" }] },
         { name: "openStartPageOnStartup", label: "Открывать стартовую страницу при запуске", type: "checkbox", value: current.openStartPageOnStartup !== false }
       ], buttons: [{ label: "Сохранить настройки", value: "submit", primary: true, fullWidth: true }] },
@@ -1695,16 +1695,32 @@ async function settingsManager() {
         { name: "newTabUrl", label: "Свой адрес стартовой страницы", value: current.newTabUrl || "", placeholder: "example.com" }
       ] },
       { title: "Дизайн", fields: [
-        { name: "design", label: "Вид браузера", type: "select", value: current.design || "brave",
-          options: [{ value: "brave", label: "Новый (как в Brave)" }, { value: "classic", label: "Классический" }] },
+        { name: "design", label: "Вид браузера", type: "select", value: current.design || "new",
+          options: [{ value: "new", label: "New" }, { value: "legacy", label: "Legacy" }] },
         { name: "showBookmarksBar", label: "Показывать панель групп и закладок", type: "checkbox", value: current.showBookmarksBar !== false }
       ] },
+      { title: "Цвета и шрифт", fields: [
+        { name: "colorPreset", label: "Готовая палитра (заменит цвета ниже)", type: "select", value: "",
+          options: [["", "Не менять"], ["graphite", "Графит"], ["ocean", "Океан"], ["plum", "Слива"]].map(([value, label]) => ({ value, label })) },
+        { name: "customColors", label: "Использовать свои цвета", type: "checkbox", value: Boolean(current.customColors) },
+        ...[["bgColor", "Фон"], ["topBarColor", "Верхняя панель"], ["panelColor", "Нижние панели"], ["buttonColor", "Кнопки и поля"], ["textColor", "Текст"], ["mutedColor", "Второстепенный текст"], ["lineColor", "Линии и рамки"], ["gradientFrom", "Градиент обоев: начало"], ["gradientTo", "Градиент обоев: конец"]]
+          .map(([name, label]) => ({ name, label, type: "color", value: current[name] })),
+        { name: "uiFont", label: "Шрифт", type: "select", value: current.uiFont || "", options: ["", "Arial", "Verdana", "Tahoma", "Georgia", "Consolas"].map(value => ({ value, label: value || "Segoe UI" })) },
+        { name: "uiFontSize", label: "Размер текста (11–18)", type: "number", value: current.uiFontSize || 13 },
+        { name: "tabOutline", label: "Обводка вкладок и групп", type: "checkbox", value: current.tabOutline !== false }
+      ] },
+      { title: "Виджеты стартовой страницы", fields: [["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"]]
+        .map(([id, label]) => ({ name: `nowidget_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenWidgets?.includes(id)) })) },
+      { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"]]
+        .map(([id, label]) => ({ name: `hide_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenButtons?.includes(id)) })) },
       { title: "Боковая панель, плеер, виджеты", fields: [
         { name: "sidebarEnabled", label: "Боковая панель с мессенджерами и музыкой", type: "checkbox", value: current.sidebarEnabled !== false },
         { name: "playerEnabled", label: "Плеер под адресной строкой", type: "checkbox", value: current.playerEnabled !== false },
         { name: "showWidgets", label: "Виджеты на стартовой странице", type: "checkbox", value: current.showWidgets !== false }
       ] },
       { title: "Часы и вход на сайты", fields: [
+        { name: "showBattery", label: "Показывать заряд батареи (для ноутбука)", type: "checkbox", value: Boolean(current.showBattery) },
+        { name: "checkUpdatesOnStart", label: "Проверять обновления при запуске", type: "checkbox", value: current.checkUpdatesOnStart !== false },
         { name: "showClock", label: "Показывать дату и время на панели", type: "checkbox", value: current.showClock !== false },
         { name: "showClockSeconds", label: "Показывать секунды", type: "checkbox", value: Boolean(current.showClockSeconds) },
         { name: "keepSignedIn", label: "Сохранять вход на сайты после перезапуска", type: "checkbox", value: current.keepSignedIn !== false }
@@ -1817,9 +1833,26 @@ async function settingsManager() {
 }
 
 function applyTheme() {
-  document.documentElement.dataset.theme = state.settings?.theme === "light" ? "light" : "dark";
+  const systemLight = matchMedia("(prefers-color-scheme: light)");
+  systemLight.onchange = applyTheme;
+  const theme = state.settings?.theme;
+  document.documentElement.dataset.theme = theme === "light" || (theme === "system" && systemLight.matches) ? "light" : "dark";
   document.documentElement.style.setProperty("--accent", state.settings?.uiColor || "#8999f7");
   document.documentElement.style.setProperty("--accent-soft", `${state.settings?.uiColor || "#8999f7"}26`);
+  const settings = state.settings || {};
+  const root = document.documentElement.style;
+  for (const [key, name] of [["bgColor", "--bg"], ["topBarColor", "--topbar"], ["panelColor", "--panel"], ["buttonColor", "--panel-3"], ["textColor", "--text"], ["mutedColor", "--muted"], ["lineColor", "--line"]]) {
+    if (settings.customColors) root.setProperty(name, settings[key]); else root.removeProperty(name);
+  }
+  document.body.classList.toggle("custom-colors", Boolean(settings.customColors));
+  document.body.classList.toggle("no-outline", settings.tabOutline === false);
+  root.setProperty("--ui-font", settings.uiFont || "Segoe UI");
+  root.setProperty("--ui-size", `${settings.uiFontSize || 13}px`);
+  for (const id of ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton"]) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = Boolean(settings.hiddenButtons?.includes(id));
+  }
+  drawBattery();
   applyPanelLayout();
   translateDom(document.body);
 }
@@ -1860,7 +1893,7 @@ if (browserAreaElement && "ResizeObserver" in window) {
   startTileOrder = state.settings?.saveStartTilesPosition ? [...(state.settings?.startTileOrder || [])] : [];
   applyTheme();
   render();
-  if (state.settings?.design === "classic") {
+  if (state.settings?.design === "legacy") {
     if (state.settings?.openStartPageOnStartup !== false) openStartPage().catch(() => {});
   } else run(openOrdinaryBrowser);
 })();
@@ -1911,7 +1944,7 @@ api.onCommand(command => {
   } else if (command === "new-tab" && group) run(createTab);
   else if (command === "close-tab" && state?.activeTabId) {
     // Ordinary tabs are closed for good (Ctrl+Shift+T brings them back); session tabs are only unloaded.
-    const ordinary = state.settings?.design !== "classic" && group?.type === "normal-browser" && group === state.groups.find(item => item.type === "normal-browser");
+    const ordinary = state.settings?.design !== "legacy" && group?.type === "normal-browser" && group === state.groups.find(item => item.type === "normal-browser");
     run(() => ordinary ? api.deleteTab({ tabId: state.activeTabId }) : api.closeTab({ tabId: state.activeTabId }));
   }
   else if (command === "find" && state?.activeTabId) {
@@ -1980,11 +2013,11 @@ const barBookmarks = Object.assign(document.createElement("div"), { className: "
 document.querySelector(".group-row").append(barBookmarks);
 
 function applyDesign() {
-  const brave = state?.settings?.design !== "classic";
-  document.body.dataset.design = brave ? "brave" : "classic";
+  const modern = state?.settings?.design !== "legacy";
+  document.body.dataset.design = modern ? "new" : "legacy";
   document.body.classList.toggle("no-bookmarks-bar", state?.settings?.showBookmarksBar === false);
   const addGroup = document.getElementById("addGroup");
-  addGroup.title = brave ? "Новая группа сессий" : "Создать группу";
+  addGroup.title = modern ? "Новая группа сессий" : "Создать группу";
 }
 
 // A plain browser with one shared session is the starting point of the new design.
@@ -2048,8 +2081,10 @@ async function drawSideStrip(payload = { action: "list" }) {
   const sites = await api.sidebar(payload);
   document.body.classList.toggle("has-side-panel", sites.some(site => site.open));
   sideStrip.replaceChildren(...sites.map(site => {
-    const button = make("button", `side-item${site.open ? " active" : ""}`, site.name.slice(0, 2));
+    const button = make("button", `side-item${site.open ? " active" : ""}`, site.icon ? "" : site.name.replace(/^www\./, "").slice(0, 1).toUpperCase());
     button.title = site.name;
+    if (site.icon) { const image = make("img", "side-icon"); image.src = site.icon; image.alt = ""; button.append(image); }
+    button.addEventListener("contextmenu", event => { event.preventDefault(); run(() => drawSideStrip({ action: "menu", url: site.url })); });
     button.addEventListener("click", () => run(() => drawSideStrip({ action: "toggle", url: site.url })));
     return button;
   }));
@@ -2064,15 +2099,26 @@ api.onStateChanged(next => document.body.classList.toggle("has-sidebar", next.se
 const QUOTES = ["Начать — уже половина дела.", "Лучше сделать сегодня, чем идеально никогда.", "Спешите медленно.", "Порядок во вкладках — порядок в голове."];
 async function addWidgets(page) {
   const grid = make("section", "widgets");
-  const card = (title, child) => { const box = make("div", "widget"); box.append(make("b", "", title), child); grid.append(box); };
+  const card = (id, title, child) => { if (state.settings?.hiddenWidgets?.includes(id)) return; const box = make("div", "widget"); box.append(make("b", "", title), child); grid.append(box); };
   const note = make("textarea", "widget-note");
   note.value = state.settings?.note || ""; note.placeholder = "Заметка…";
   note.addEventListener("change", () => run(async () => { state = await api.updateSettings({ note: note.value.slice(0, 2000) }); }));
-  card("Заметка", note);
+  card("note", "Заметка", note);
   const recent = make("div", "widget-list");
   for (const item of await api.recentHistory()) recent.append(make("span", "", item.title));
-  card("Недавние страницы", recent);
-  card("Мои группы", make("span", "", state.groups.map(group => `${group.name}: ${group.tabs.length}`).join(" · ") || "Пока нет"));
-  card("Цитата дня", make("span", "", QUOTES[new Date().getDate() % QUOTES.length]));
+  card("recent", "Недавние страницы", recent);
+  card("groups", "Мои группы", make("span", "", state.groups.map(group => `${group.name}: ${group.tabs.length}`).join(" · ") || "Пока нет"));
+  card("quote", "Цитата дня", make("span", "", QUOTES[new Date().getDate() % QUOTES.length]));
   (page.querySelector(".start-page-content") || page).append(grid);
 }
+
+const batteryBadge = make("span", "clock battery");
+document.getElementById("clock").before(batteryBadge);
+async function drawBattery() {
+  const enabled = state?.settings?.showBattery === true && Boolean(navigator.getBattery);
+  batteryBadge.hidden = !enabled;
+  if (!enabled) return;
+  const battery = await navigator.getBattery();
+  batteryBadge.textContent = `${battery.charging ? "⚡" : "🔋"} ${Math.round(battery.level * 100)}%`;
+}
+setInterval(() => drawBattery().catch(() => {}), 30000);
