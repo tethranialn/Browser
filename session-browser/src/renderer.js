@@ -1964,7 +1964,7 @@ function updateClock() {
 }
 updateClock();
 setInterval(updateClock, 1000);
-document.getElementById("downloadsButton").addEventListener("click", () => run(() => api.showDownloads()));
+document.getElementById("downloadsButton").addEventListener("click", () => run(() => showDownloadsPage()));
 for (const kind of ["history"]) {
   document.getElementById(`${kind}Button`).addEventListener("click", () => run(() => api.showLibrary(kind)));
 }
@@ -2053,7 +2053,11 @@ const make = (tag, className, text = "") => Object.assign(document.createElement
 const sideStrip = make("nav", "side-strip");
 const playerBar = make("div", "player-bar");
 const track = make("span", "player-track");
-const progress = make("progress", "player-progress");
+const progress = make("input", "player-progress");
+progress.type = "range"; progress.min = 0;
+let seeking = false;
+progress.addEventListener("input", () => { seeking = true; });
+progress.addEventListener("change", () => api.player("seek", Number(progress.value)).then(drawPlayer).finally(() => { seeking = false; }));
 const clockText = make("span", "player-time");
 const playerButton = (text, action) => {
   const button = make("button", "nav-button", text);
@@ -2061,7 +2065,8 @@ const playerButton = (text, action) => {
   return button;
 };
 const toggleButton = playerButton("⏸", "toggle");
-playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, playerButton("♥", "like"));
+const likeButton = playerButton("♡", "like");
+playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, likeButton, playerButton("✕", "close"));
 playerBar.hidden = true;
 document.body.append(sideStrip, playerBar);
 
@@ -2072,7 +2077,11 @@ function drawPlayer(found) {
   if (!found) return;
   track.textContent = [found.artist, found.title].filter(Boolean).join(" — ");
   toggleButton.textContent = found.paused ? "▶" : "⏸";
-  progress.max = found.duration || 1; progress.value = found.time;
+  progress.max = found.duration || 1; progress.disabled = !found.duration;
+  if (!seeking) progress.value = found.time;
+  likeButton.textContent = found.liked ? "♥" : "♡";
+  likeButton.classList.toggle("liked", Boolean(found.liked));
+  likeButton.title = found.liked === null ? "Лайк: состояние неизвестно" : found.liked ? "Лайк стоит" : "Поставить лайк";
   clockText.textContent = found.duration ? `${minutes(found.time)} / ${minutes(found.duration)}` : "";
 }
 setInterval(() => api.player("state").then(drawPlayer).catch(() => {}), 1000);
@@ -2122,3 +2131,42 @@ async function drawBattery() {
   batteryBadge.textContent = `${battery.charging ? "⚡" : "🔋"} ${Math.round(battery.level * 100)}%`;
 }
 setInterval(() => drawBattery().catch(() => {}), 30000);
+
+let downloadsTimer = null;
+async function showDownloadsPage() {
+  if (document.body.classList.contains("internal-page-open")) return;
+  if (!await api.setViewVisible(false).catch(() => false)) return;
+  const page = document.getElementById("appPage");
+  const list = make("div", "downloads-list");
+  const button = (text, click) => { const node = make("button", "app-page-button", text); node.addEventListener("click", click); return node; };
+  const size = bytes => `${(bytes / 1048576).toFixed(1)} МБ`;
+  let shown = "";
+  const draw = async (action = "list", index) => {
+    const rows = await api.downloads(action, index);
+    const next = JSON.stringify(rows);
+    if (next === shown) return;
+    shown = next;
+    list.replaceChildren(...rows.map((row, i) => {
+      const item = make("div", "download-row");
+      const status = { completed: "готово", cancelled: "отменено", interrupted: "прервано" }[row.state] || (row.paused ? "пауза" : "загружается");
+      item.append(make("b", "", row.name), make("span", "", `${status} · ${size(row.received)}${row.total ? ` из ${size(row.total)}` : ""}`));
+      if (row.state !== "completed") { const bar = make("progress", ""); bar.max = row.total || 1; bar.value = row.received; item.append(bar); }
+      if (row.state === "completed") item.append(button("Открыть", () => draw("open", i)), button("Показать в папке", () => draw("folder", i)));
+      else if (row.state !== "cancelled") item.append(button("Пауза / продолжить", () => draw("pause", i)), button("Отменить", () => draw("cancel", i)));
+      return item;
+    }));
+    if (!rows.length) list.textContent = "Загрузок пока нет.";
+  };
+  const close = () => {
+    clearInterval(downloadsTimer);
+    page.hidden = true; page.replaceChildren();
+    document.body.classList.remove("internal-page-open");
+    api.setViewVisible(true).catch(() => {});
+  };
+  page.className = "app-page";
+  page.replaceChildren(button("← Назад", close), make("h2", "", "Загрузки"), button("Очистить список", () => draw("clear")), list);
+  page.hidden = false;
+  document.body.classList.add("internal-page-open");
+  await draw();
+  downloadsTimer = setInterval(() => (page.contains(list) ? draw().catch(() => {}) : clearInterval(downloadsTimer)), 700);
+}

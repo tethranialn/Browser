@@ -1218,3 +1218,7 @@ body.custom-colors .side-item { background: var(--panel-3); color: var(--text); 
 body.custom-colors .widget { background: var(--panel); color: var(--text); }
 button, input, select, textarea, .app-page, .widget, .clock { font-family: var(--ui-font, "Segoe UI"), Arial, sans-serif; }
 .side-item, .widget, .clock, .app-page-button, .app-page input, .app-page select { font-size: var(--ui-size, 13px); }
+.download-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.download-row b { flex: 1 1 100%; overflow-wrap: anywhere; }
+input.player-progress { accent-color: var(--accent); cursor: pointer; }
+.nav-button.liked { color: #ff5c7a; }

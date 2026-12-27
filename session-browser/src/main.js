@@ -3270,6 +3270,7 @@ app.on("session-created", created => {
     const entry = { item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: "progressing", paused: false };
     downloads.unshift(entry);
     downloads.splice(30);
+    item.once("done", () => setImmediate(saveDownloads));
     const update = (_e, status) => {
       Object.assign(entry, { state: status, received: item.getReceivedBytes(), paused: item.isPaused(), path: item.getSavePath() });
       if (item.getSavePath()) entry.name = path.basename(item.getSavePath());
@@ -3278,6 +3279,28 @@ app.on("session-created", created => {
     item.on("updated", update);
     item.once("done", update);
   });
+});
+
+const downloadsFile = () => path.join(app.getPath("userData"), "downloads.json");
+const downloadRows = () => downloads.map(({ name, received, total, state: status, paused, path: file }) => ({ name, received, total, state: status, paused, path: file }));
+function saveDownloads() {
+  try { fs.writeFileSync(downloadsFile(), JSON.stringify(downloadRows().filter(row => row.state !== "progressing"))); } catch (error) { console.error(error); }
+}
+app.whenReady().then(() => {
+  try { downloads.push(...JSON.parse(fs.readFileSync(downloadsFile(), "utf8"))); } catch {}
+});
+ipcMain.handle("downloads", async (event, action, index) => {
+  assertTrustedSender(event);
+  const entry = downloads[index];
+  if (action === "open" && entry?.state === "completed") {
+    const error = await shell.openPath(entry.path);
+    if (error) await notify("Загрузки", error);
+  }
+  if (action === "folder" && entry?.path) shell.showItemInFolder(entry.path);
+  if (action === "pause" && entry?.item) entry.item.isPaused() || entry.state === "interrupted" ? entry.item.resume() : entry.item.pause();
+  if (action === "cancel") entry?.item?.cancel();
+  if (action === "clear") { downloads.splice(0, downloads.length, ...downloads.filter(row => row.state === "progressing")); saveDownloads(); }
+  return downloadRows();
 });
 
 ipcMain.handle("downloads:menu", event => {
@@ -3658,35 +3681,44 @@ ipcMain.handle("sidebar", async (event, { action, url }) => {
   assertTrustedSender(event);
   const custom = state.settings.sidebarSites || [];
   if (action === "toggle" && [...sidebar.sites.map(site => site[1]), ...custom].includes(url)) sidebar.toggle(url);
-  if (action === "menu" && custom.includes(url)) {
-    const remove = await new Promise(done => {
-      let picked = false;
-      Menu.buildFromTemplate([{ label: "Удалить из боковой панели", click: () => { picked = true; } }])
+  if (action === "toggle") playerDismissed = false;
+  if (action === "menu") {
+    const choice = await new Promise(done => {
+      let picked = null;
+      Menu.buildFromTemplate([["Пауза (музыка и видео)", "pause"], ["Выгрузить из памяти", "unload"], ["Удалить из боковой панели", "remove"], ["Скрыть боковую панель", "hide"]]
+        .map(([label, id]) => ({ label, click: () => { picked = id; } })))
         .popup({ window: mainWindow, callback: () => setImmediate(() => done(picked)) });
     });
-    if (remove) {
-      if (sidebar.open === url) sidebar.toggle(url);
+    if (choice === "pause") sidebar.pause(url);
+    if (choice === "unload" || choice === "remove") sidebar.remove(url);
+    if (choice === "remove") {
       state.settings.sidebarSites = custom.filter(site => site !== url);
-      saveState();
+      if (sidebar.sites.some(site => site[1] === url)) state.settings.hiddenSites = [...(state.settings.hiddenSites || []), url];
     }
+    if (choice === "hide") { state.settings.sidebarEnabled = false; if (sidebar.open) sidebar.toggle(sidebar.open); }
+    if (choice) { saveState(); emitState(); }
   }
   if (action === "add") {
     const result = await showInternalDialog({ title: "Свой сайт в боковой панели", fields: [{ name: "url", label: "Адрес", type: "text", required: true }],
       buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "add", primary: true }] });
     if (result?.url) {
-      state.settings.sidebarSites = [...custom, parseWebUrl(result.url.includes("://") ? result.url : `https://${result.url}`).toString()];
+      const added = parseWebUrl(result.url.includes("://") ? result.url : `https://${result.url}`).toString();
+      if (sidebar.sites.some(site => site[1] === added)) state.settings.hiddenSites = (state.settings.hiddenSites || []).filter(site => site !== added);
+      else state.settings.sidebarSites = [...custom, added];
       saveState();
     }
   }
   updateActiveViewBounds();
-  const all = [...sidebar.sites, ...(state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])];
+  const all = [...sidebar.sites.filter(site => !state.settings.hiddenSites?.includes(site[1])), ...(state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])];
   return Promise.all(all.map(async ([name, address]) => ({ name, url: address, open: sidebar.open === address, icon: await siteIcon(address) })));
 });
 
-ipcMain.handle("player", async (event, action) => {
+let playerDismissed = false;
+ipcMain.handle("player", async (event, action, value) => {
   assertTrustedSender(event);
-  if (action !== "state") sidebar.control(action);
-  const found = state.settings?.playerEnabled === false ? null : await sidebar.read(getLiveWebContents(views.get(state.activeTabId)));
+  if (action === "close") playerDismissed = true;
+  else if (action !== "state") sidebar.control(action, value);
+  const found = playerDismissed || state.settings?.playerEnabled === false ? null : await sidebar.read(getLiveWebContents(views.get(state.activeTabId)));
   if (Boolean(found) !== playerShown) { playerShown = Boolean(found); updateActiveViewBounds(); }
   return found;
 });
