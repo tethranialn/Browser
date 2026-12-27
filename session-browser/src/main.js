@@ -723,6 +723,20 @@ function installContextMenu(targetWebContents, tabId, ownerView) {
     template.push({ type: "separator" },
       { label: labels.selectAll, click: () => targetWebContents.selectAll() },
       { label: labels.reload, click: () => getLiveWebContents(ownerView)?.reload() });
+    // Sites often cover the video with their own layers, so the item does not depend on params.mediaType.
+    template.push({ label: english ? "video in floating window" : "видео в плавающем окне", click: async () => {
+      const frame = params.frame && !params.frame.isDestroyed() ? params.frame : targetWebContents.mainFrame;
+      const ok = await frame.executeJavaScript(`(async () => {
+        if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return true; }
+        const area = v => v.clientWidth * v.clientHeight;
+        const video = [...document.querySelectorAll("video")].filter(v => v.readyState).sort((a, b) => (a.paused - b.paused) || area(b) - area(a))[0];
+        if (!video) return false;
+        video.disablePictureInPicture = false;
+        await video.requestPictureInPicture();
+        return true;
+      })()`, true).catch(() => false);
+      if (!ok) await notify("Плавающее окно", "На странице не нашлось видео, которое можно открепить. Запустите его и попробуйте ещё раз.");
+    } });
     Menu.buildFromTemplate(template).popup({ window: mainWindow, frame: params.frame || undefined });
   });
 }
