@@ -1116,3 +1116,8 @@ body.internal-page-open .tabs-overview-content { width: min(1300px, 100%); }
 }
 
 input::placeholder, textarea::placeholder { text-transform: lowercase; }
+
+.find-bar { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.find-bar[hidden] { display: none; }
+.find-bar input { width: 170px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+.clock { font-size: 11px; white-space: nowrap; opacity: 0.75; }

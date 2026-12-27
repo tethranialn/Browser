@@ -1,4 +1,4 @@
-const {
+const { clipboard,
   app,
   BrowserWindow,
   WebContentsView,
@@ -9,6 +9,9 @@ const {
   dialog,
   shell
 } = require("electron");
+const { describeDownload } = require("./downloads");
+const { createLibrary } = require("./library");
+const { listRules, removeRule } = require("./site-rules");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -500,6 +503,8 @@ function cleanupOrphanedPartitionTransactionDirs() {
 }
 
 function cleanupOrphanedPartitionDirectories() {
+  // Without a trusted state file every profile looks orphaned, so delete nothing.
+  if (storageWritesBlocked || !fs.existsSync(STATE_FILE)) return;
   const root = path.join(app.getPath("sessionData"), "Partitions");
   if (!fs.existsSync(root)) return;
   const retained = new Set();
@@ -565,13 +570,24 @@ function emitState() {
   }
 }
 
+let stateEmitTimer = null;
+
+// A loading page reports many status changes in a row: redraw the interface once for them.
+function emitStateSoon() {
+  if (stateEmitTimer) return;
+  stateEmitTimer = setTimeout(() => {
+    stateEmitTimer = null;
+    if (mainWindow && !mainWindow.isDestroyed()) emitState();
+  }, 60);
+}
+
 function emitTabStatus(tabId, patch) {
   const found = findTab(tabId);
   if (!found) return;
   Object.assign(found.tab, patch);
   // Loading indicators and transient errors are UI state; persist only the URL.
   if (Object.prototype.hasOwnProperty.call(patch, "currentUrl")) saveState();
-  emitState();
+  emitStateSoon();
 }
 
 function installContextMenu(targetWebContents, tabId, ownerView) {
@@ -616,6 +632,20 @@ function installContextMenu(targetWebContents, tabId, ownerView) {
         { label: labels.password, enabled: editableField && controlType === "input-password", click: () => fillFocusedCredential(tabId, account.id, "password", credentialFrame, credentialTargetKey, captureCredentialTarget).catch(showCredentialError) }
       );
     }
+    if (/^https?:/i.test(params.linkURL || "")) {
+      const links = [{ label: english ? "copy link" : "копировать ссылку", click: () => clipboard.writeText(params.linkURL) }];
+      if (found?.group.type === "normal-browser") links.unshift({
+        label: english ? "open link in new tab" : "открыть ссылку в новой вкладке",
+        click: () => mainWindow?.webContents.send("browser:command", { openUrl: params.linkURL, groupId: found.group.id })
+      });
+      template.unshift(...links, { type: "separator" });
+    }
+    if (params.mediaType === "image" && /^(https?|data|blob):/i.test(params.srcURL || "")) {
+      template.push({ type: "separator" },
+        { label: english ? "save image" : "сохранить изображение", click: () => targetWebContents.downloadURL(params.srcURL) },
+        { label: english ? "copy image" : "копировать изображение", click: () => targetWebContents.copyImageAt(params.x, params.y) });
+    }
+    template.push({ type: "separator" }, { label: english ? "print" : "печать", click: () => targetWebContents.print() });
     template.push({ type: "separator" },
       { label: labels.selectAll, click: () => targetWebContents.selectAll() },
       { label: labels.reload, click: () => getLiveWebContents(ownerView)?.reload() });
@@ -779,7 +809,7 @@ function createView(tab) {
   // Non-web protocols remain blocked.
   view.webContents.setWindowOpenHandler(({ url }) => {
     try {
-      parseWebUrl(url);
+      if (url !== "about:blank") parseWebUrl(url);
       return { action: "allow" };
     } catch {}
     return { action: "deny" };
@@ -797,10 +827,14 @@ function createView(tab) {
     event.preventDefault();
     handleShortcut(tab.id, shortcut);
   });
+  view.webContents.on("found-in-page", (_event, result) => {
+    if (tab.id !== state.activeTabId) return;
+    mainWindow?.webContents.send("page:found", { active: result.activeMatchOrdinal, total: result.matches });
+  });
   view.webContents.on("did-create-window", childWindow => {
     permissionOwners.set(childWindow.webContents, tab.id);
     childWindow.webContents.setWindowOpenHandler(({ url }) => {
-      try { parseWebUrl(url); return { action: "allow" }; } catch {}
+      try { if (url !== "about:blank") parseWebUrl(url); return { action: "allow" }; } catch {}
       return { action: "deny" };
     });
     installContextMenu(childWindow.webContents, tab.id, view);
@@ -812,8 +846,12 @@ function createView(tab) {
     if (current && updateAutomaticTabTitle(current.tab, current.group.type, fallbackTabTitle(url))) saveState();
     emitTabStatus(tab.id, { currentUrl: url, loading: false });
   });
-  view.webContents.on("did-navigate-in-page", (_event, url) => {
+  view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (!isMainFrame) return;
     emitTabStatus(tab.id, { currentUrl: url });
+  });
+  view.webContents.on("did-finish-load", () => {
+    if (!tab.anonymous) getLibrary().visit(view.webContents.getURL(), view.webContents.getTitle());
   });
   view.webContents.on("did-start-loading", () => {
     emitTabStatus(tab.id, { loading: true });
@@ -1005,7 +1043,38 @@ function startAutoSuspendMonitor() {
   autoSuspendTimer.unref?.();
 }
 
+function handlePageCommand(tabId, command) {
+  if (command === "bookmark") { toggleActiveBookmark(); return true; }
+  if (command === "history") { showLibraryMenu("history"); return true; }
+  if (command === "tab-search") {
+    mainWindow?.webContents.focus();
+    mainWindow?.webContents.send("browser:command", command);
+    return true;
+  }
+  if (command === "fullscreen") {
+    mainWindow?.setFullScreen(!mainWindow.isFullScreen());
+    return true;
+  }
+  if (["find", "address", "new-tab", "close-tab"].includes(command)) {
+    mainWindow?.webContents.focus();
+    mainWindow?.webContents.send("browser:command", command);
+    return true;
+  }
+  if (command !== "reload" && command !== "print" && !command.startsWith("zoom-")) return false;
+  const contents = getLiveWebContents(views.get(tabId));
+  if (!contents) return true;
+  if (command === "print") contents.print();
+  else if (command === "reload") contents.reload();
+  else if (command === "zoom-reset") contents.setZoomLevel(0);
+  else {
+    const level = contents.getZoomLevel() + (command === "zoom-in" ? 0.5 : -0.5);
+    contents.setZoomLevel(Math.max(-3, Math.min(5, level)));
+  }
+  return true;
+}
+
 function handleShortcut(tabId, shortcut) {
+  if (handlePageCommand(tabId, shortcut)) return;
   const allTabs = state.groups.flatMap(group => group.tabs);
   if (/^group-[1-9]$/.test(shortcut)) {
     const group = state.groups[Number(shortcut.slice(6)) - 1];
@@ -1695,10 +1764,29 @@ ipcMain.handle("tab:forward", event => {
   if (contents?.canGoForward()) contents.goForward();
 });
 
+let findContents = null;
+
+ipcMain.handle("page:find", (event, { text, forward, followUp }) => {
+  assertTrustedSender(event);
+  const contents = getLiveWebContents(views.get(state.activeTabId));
+  if (!contents || typeof text !== "string" || !text) return;
+  findContents = contents;
+  // In Electron, findNext: true starts a new search session.
+  contents.findInPage(text.slice(0, 500), { forward: forward !== false, findNext: !followUp });
+});
+
+ipcMain.handle("page:find-stop", event => {
+  assertTrustedSender(event);
+  if (findContents && !findContents.isDestroyed()) findContents.stopFindInPage("keepSelection");
+  findContents = null;
+});
+
 ipcMain.handle("tab:reload", event => {
   assertTrustedSender(event);
   const view = state.activeTabId ? views.get(state.activeTabId) : null;
-  getLiveWebContents(view)?.reload();
+  const contents = getLiveWebContents(view);
+  if (contents?.isLoading()) contents.stop();
+  else contents?.reload();
 });
 
 ipcMain.handle("view:set-bounds", (event, bounds = {}) => {
@@ -2865,7 +2953,7 @@ ipcMain.handle("backup:import", async event => {
       { name: "includeAccounts", label: english ? "Accounts" : "Аккаунты", type: "checkbox", value: accountsInArchive.length > 0 },
       { name: "includePasswords", label: english ? "Import saved account passwords" : "Импортировать сохранённые пароли аккаунтов", type: "checkbox", value: false },
       { name: "includeSettings", label: english ? "Browser settings and website permissions" : "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
-      { name: "includeSessionData", label: english ? "Cookies and all Chromium profile data" : "Cookies и все данные профилей Chromium", type: "checkbox", value: false },
+      { name: "includeSessionData", label: english ? "Site sign-ins (cookies and profile data)" : "Вход на сайты (cookies и все данные профилей)", type: "checkbox", value: false },
       { name: "conflictMode", label: english ? "How to handle existing data" : "Как поступить с уже существующими данными", type: "select", value: "merge", options: [
         { value: "merge", label: english ? "Merge: keep local data and add/update selected archive records" : "Объединить: сохранить локальные данные и добавить/обновить выбранные записи" },
         { value: "replace", label: english ? "Replace: overwrite matching records with archive data" : "Перезаписать: заменить совпадающие записи данными из архива" }
@@ -2942,6 +3030,119 @@ ipcMain.handle("backup:import", async event => {
   } finally {
     if (!scheduled) backupActionInProgress = false;
   }
+});
+
+// Two copies sharing one profile can corrupt it.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on("second-instance", () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
+const downloads = [];
+
+function updateDownloadProgress() {
+  const active = downloads.filter(entry => entry.state === "progressing");
+  const total = active.reduce((sum, entry) => sum + entry.total, 0);
+  const received = active.reduce((sum, entry) => sum + entry.received, 0);
+  mainWindow?.setProgressBar(active.length ? (total ? received / total : 2) : -1);
+}
+
+app.on("session-created", created => {
+  created.on("will-download", (_event, item) => {
+    const entry = { item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: "progressing", paused: false };
+    downloads.unshift(entry);
+    downloads.splice(30);
+    const update = (_e, status) => {
+      Object.assign(entry, { state: status, received: item.getReceivedBytes(), paused: item.isPaused(), path: item.getSavePath() });
+      if (item.getSavePath()) entry.name = path.basename(item.getSavePath());
+      updateDownloadProgress();
+    };
+    item.on("updated", update);
+    item.once("done", update);
+  });
+});
+
+ipcMain.handle("downloads:menu", event => {
+  assertTrustedSender(event);
+  const template = downloads.map(entry => ({
+    label: describeDownload(entry).replace(/&/g, "&&"),
+    submenu: entry.state === "completed"
+      ? [{ label: "Открыть папку", click: () => shell.showItemInFolder(entry.path) }]
+      : [
+        { label: entry.paused || entry.state === "interrupted" ? "Продолжить" : "Пауза",
+          enabled: entry.state === "progressing" || entry.item.canResume(),
+          click: () => (entry.item.isPaused() || entry.state === "interrupted" ? entry.item.resume() : entry.item.pause()) },
+        { label: "Отменить", enabled: entry.state !== "cancelled", click: () => entry.item.cancel() }
+      ]
+  }));
+  Menu.buildFromTemplate(template.length ? template : [{ label: "Загрузок пока нет", enabled: false }]).popup({ window: mainWindow });
+});
+
+app.on("login", async (event, _webContents, _details, authInfo, callback) => {
+  event.preventDefault();
+  const english = state.settings?.language === "en";
+  const result = await showInternalDialog({
+    title: english ? "Sign in" : "Требуется вход",
+    message: `${authInfo.isProxy ? (english ? "Proxy" : "Прокси") : (english ? "Site" : "Сайт")}: ${authInfo.host}:${authInfo.port}`,
+    fields: [
+      { name: "username", label: english ? "Username" : "Имя пользователя", type: "text", required: true },
+      { name: "password", label: english ? "Password" : "Пароль", type: "password" }
+    ],
+    buttons: [{ label: english ? "Cancel" : "Отмена", value: null }, { label: english ? "Sign in" : "Войти", value: "submit", primary: true }]
+  });
+  if (result?.username) callback(result.username, result.password || "");
+  else callback();
+});
+
+let library = null;
+const getLibrary = () => library || (library = createLibrary(path.join(app.getPath("userData"), "library.json")));
+app.on("will-quit", () => library?.flush());
+
+function showLibraryMenu(kind) {
+  const english = state.settings?.language === "en";
+  const group = state.groups.find(item => item.type === "normal-browser") || findGroup(state.activeGroupId);
+  const items = (kind === "history" ? getLibrary().history.slice(0, 30) : getLibrary().bookmarks.slice(0, 50)).map(entry => ({
+    label: entry.title.slice(0, 70).replace(/&/g, "&&"),
+    click: () => mainWindow?.webContents.send("browser:command", { openUrl: entry.url, groupId: group?.id })
+  }));
+  if (!items.length) items.push({ label: english ? "Empty" : "Пока пусто", enabled: false });
+  if (kind === "history") items.push({ type: "separator" }, { label: english ? "Clear history" : "Очистить историю", click: () => getLibrary().clearHistory() });
+  else items.unshift({ label: english ? "Add or remove this page" : "Добавить или убрать эту страницу", accelerator: "Ctrl+D", registerAccelerator: false, click: toggleActiveBookmark }, { type: "separator" });
+  Menu.buildFromTemplate(items).popup({ window: mainWindow });
+}
+
+function toggleActiveBookmark() {
+  const contents = getLiveWebContents(views.get(state.activeTabId));
+  if (contents) getLibrary().toggle(contents.getURL(), contents.getTitle());
+}
+
+function showPermissionsMenu() {
+  const english = state.settings?.language === "en";
+  const tabNames = new Map(state.groups.flatMap(group => group.tabs.map(tab => [permissionSessionKey(tab.id), `${group.name || group.domain} / ${tab.name}`])));
+  const reset = rules => { for (const rule of rules) removeRule(state.permissions, rule); saveState(); };
+  const rules = listRules(state.permissions);
+  const items = rules.map(rule => ({
+    label: `${rule.origin} — ${rule.name}: ${rule.value}`.replace(/&/g, "&&"),
+    submenu: [
+      { label: tabNames.get(rule.key) || rule.key, enabled: false },
+      { label: english ? "Reset (ask again)" : "Сбросить (спрашивать снова)", click: () => reset([rule]) }
+    ]
+  }));
+  if (items.length) items.push({ type: "separator" }, { label: english ? "Reset all" : "Сбросить все", click: () => reset(rules) });
+  else items.push({ label: english ? "No saved permissions" : "Сохранённых разрешений нет", enabled: false });
+  Menu.buildFromTemplate(items).popup({ window: mainWindow });
+}
+
+ipcMain.handle("permissions:menu", event => {
+  assertTrustedSender(event);
+  showPermissionsMenu();
+});
+
+ipcMain.handle("library:menu", (event, kind) => {
+  assertTrustedSender(event);
+  showLibraryMenu(kind === "history" ? "history" : "bookmarks");
 });
 
 app.whenReady().then(async () => {

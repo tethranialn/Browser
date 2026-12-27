@@ -45,7 +45,7 @@ const en = {
   "tetrania — канал с творчеством": "tetrania — creative channel",
   "shitrania — личный telegram-канал, щитпост": "shitrania — personal telegram channel, shitposting",
   "создано с использованием искусственного интеллекта": "created with the help of artificial intelligence",
-  "версия 0.12.0": "version 0.12.0", "автор: tethranialn": "author: tethranialn",
+  "версия 0.18.0": "version 0.18.0", "автор: tethranialn": "author: tethranialn",
   "язык интерфейса": "interface language", "русский": "russian", "английский": "english",
   "переименовать группу": "rename group", "управление вкладками": "tab management", "закрыть все вкладки": "close all tabs",
   "удалить все вкладки": "delete all tabs", "удалить группу": "delete group", "основное": "general",
@@ -71,7 +71,7 @@ const en = {
   "будет очищен только кэш сайтов. cookies, авторизации, аккаунты и настройки останутся.": "only website cache will be cleared. cookies, sign-ins, accounts and settings will remain.",
   "будут удалены cookies, авторизации, local storage, indexeddb, кэш и другие данные сайтов во всех вкладках и группах. сами группы, вкладки, их названия и аккаунты в менеджере аккаунтов сохранятся. после очистки на сайтах потребуется войти заново.": "cookies, sign-ins, local storage, indexeddb, cache and other website data will be removed from all tabs and groups. groups, tabs, their names and saved accounts will remain. you will need to sign in again.",
   "произошла ошибка.": "an error occurred.", "импорт данных": "import data", "экспорт данных": "export data",
-  "{session::browser}\nверсия 0.12.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.12.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
+  "{session::browser}\nверсия 0.18.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.18.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
   "обычная группа изолирует каждую вкладку. режим «обычный браузер» использует один общий профиль chromium для всех вкладок этой группы.": "a standard group isolates each tab. the ‘regular browser’ mode uses one shared chromium profile for every tab in the group.",
   "начальный сайт": "initial website", "обычный браузер (общая сессия вкладок)": "regular browser (shared tab session)",
   "поисковая система обычного браузера": "regular browser search engine", "домашняя страница": "home page",
@@ -234,6 +234,7 @@ function render() {
       email.textContent = tab.email && tab.email !== tab.name ? tab.email : "";
       email.hidden = !email.textContent;
       text.append(name, email);
+      text.title = [tab.name, tab.email, tab.currentUrl || tab.url].filter(Boolean).join("\n");
       if (tab.anonymous) {
         const privateBadge = document.createElement("span");
         privateBadge.className = "private-mode-badge";
@@ -291,7 +292,14 @@ function render() {
   }
 
   const current = activeTab();
-  els.address.value = current?.currentUrl || current?.url || "";
+  const shownUrl = current?.currentUrl || current?.url || "";
+  const typing = document.activeElement === els.address && els.address.dataset.tabId === current?.id
+    && els.address.value !== els.address.dataset.shown;
+  if (!typing) {
+    els.address.value = shownUrl;
+    Object.assign(els.address.dataset, { tabId: current?.id || "", shown: shownUrl });
+  }
+  els.reload.textContent = current?.loading ? "×" : "↻";
   els.emptyState.style.display = current ? "none" : "flex";
   els.addTab.disabled = !group;
   els.addTab.title = group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
@@ -1584,7 +1592,7 @@ async function settingsManager() {
       { name: "includeAccounts", label: "Аккаунты", type: "checkbox", value: inventory.accounts.length > 0 },
       { name: "includePasswords", label: "Логины и пароли аккаунтов", type: "checkbox", value: false },
       { name: "includeSettings", label: "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
-      { name: "includeSessionData", label: "Cookies и данные сессий Chromium", type: "checkbox", value: false },
+      { name: "includeSessionData", label: "Вход на сайты (cookies и данные сессий)", type: "checkbox", value: false },
       { type: "heading", label: "Группы и вкладки" }
     ];
     for (const group of inventory.groups) {
@@ -1642,7 +1650,7 @@ async function aboutDialog() {
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.12.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    message: "{session::browser}\nВерсия 0.18.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
     sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
@@ -1676,3 +1684,62 @@ if (browserAreaElement && "ResizeObserver" in window) {
   render();
   if (state.settings?.openStartPageOnStartup !== false) openStartPage().catch(() => {});
 })();
+
+const findUi = Object.fromEntries(["findBar", "findInput", "findCount", "findPrev", "findNext", "findClose"]
+  .map(id => [id, document.getElementById(id)]));
+let findTabId = null;
+
+function runFind(forward = true, followUp = false) {
+  findUi.findCount.textContent = "";
+  const text = findUi.findInput.value;
+  run(() => text ? api.findInPage({ text, forward, followUp }) : api.stopFind());
+}
+
+function closeFind() {
+  if (findUi.findBar.hidden) return;
+  findUi.findBar.hidden = true;
+  run(() => api.stopFind());
+}
+
+findUi.findInput.addEventListener("input", () => runFind());
+findUi.findInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") runFind(!event.shiftKey, true);
+  if (event.key === "Escape") closeFind();
+});
+findUi.findPrev.addEventListener("click", () => runFind(false, true));
+findUi.findNext.addEventListener("click", () => runFind(true, true));
+findUi.findClose.addEventListener("click", closeFind);
+api.onFound(({ active, total }) => { findUi.findCount.textContent = `${active}/${total}`; });
+api.onStateChanged(nextState => { if (nextState.activeTabId !== findTabId) closeFind(); });
+
+api.onCommand(command => {
+  if (command.openUrl) return run(() => api.createTab({ groupId: command.groupId, url: command.openUrl }));
+  if (document.querySelector("[aria-modal=\"true\"]")) return;
+  const group = state?.groups.find(item => item.id === state.activeGroupId);
+  if (command === "tab-search") {
+    openAllTabsOverview().then(() => document.querySelector(".overview-search")?.focus());
+  } else if (command === "address") {
+    const address = document.getElementById("address");
+    address.focus(); address.select();
+  } else if (command === "new-tab" && group) run(createTab);
+  else if (command === "close-tab" && state?.activeTabId) run(() => api.closeTab({ tabId: state.activeTabId }));
+  else if (command === "find" && state?.activeTabId) {
+    findTabId = state.activeTabId;
+    findUi.findBar.hidden = false;
+    findUi.findInput.focus(); findUi.findInput.select();
+    if (findUi.findInput.value) runFind();
+  }
+});
+
+const clock = document.getElementById("clock");
+function updateClock() {
+  const locale = state?.settings?.language === "en" ? "en-GB" : "ru-RU";
+  clock.textContent = new Date().toLocaleString(locale, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+updateClock();
+setInterval(updateClock, 5000);
+document.getElementById("downloadsButton").addEventListener("click", () => run(() => api.showDownloads()));
+for (const kind of ["bookmarks", "history"]) {
+  document.getElementById(`${kind}Button`).addEventListener("click", () => run(() => api.showLibrary(kind)));
+}
+document.getElementById("permissionsButton").addEventListener("click", () => run(() => api.showPermissions()));
