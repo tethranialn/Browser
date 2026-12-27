@@ -7,7 +7,7 @@ const { nativeImage, net, clipboard,
   session,
   safeStorage,
   dialog,
-  shell
+  shell, desktopCapturer, nativeTheme
 } = require("electron");
 const { describeDownload } = require("./downloads");
 const { createLibrary } = require("./library");
@@ -141,6 +141,8 @@ function normalizeSettings(input = {}) {
 
 // Order: bg, top bar, panel, buttons, text, muted, lines.
 const PALETTES = {
+  forest: ["#0f1a14", "#0c150f", "#132119", "#1f3327", "#e8f3ec", "#8fa89a", "#2b4435"],
+  sand: ["#f7f2e8", "#efe7d8", "#f3ecdf", "#e6dcc8", "#33291c", "#7a6d58", "#d6c9ae"],
   graphite: ["#111318", "#0f1116", "#171a20", "#282e39", "#edf0f5", "#929baa", "#303641"],
   ocean: ["#0c1b26", "#07121a", "#12283a", "#1d3d55", "#e6f4ff", "#8fb0c4", "#27485f"],
   plum: ["#1c1224", "#120b18", "#29193a", "#3d2755", "#f5ecff", "#b39cc8", "#4a3362"]
@@ -828,6 +830,19 @@ function configurePermissionHandlers(ses, sessionKey, isEphemeral) {
     // An explicit deny wins. Ask remains false here so Chromium proceeds to the request handler.
     return rules.length > 0 && rules.every(rule => rule === "allow");
   });
+  ses.setDisplayMediaRequestHandler(async (_request, callback) => {
+    let picked = null;
+    try {
+      const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } });
+      picked = await new Promise(resolve => {
+        let choice = null;
+        Menu.buildFromTemplate([{ label: "Что показать сайту:", enabled: false },
+          ...sources.slice(0, 25).map(source => ({ label: source.name.slice(0, 60).replace(/&/g, "&&"), click: () => { choice = source; } })),
+          { type: "separator" }, { label: "Отмена" }]).popup({ window: mainWindow, callback: () => setImmediate(() => resolve(choice)) });
+      });
+    } catch (error) { logError("display-media", error); }
+    try { callback(picked ? { video: picked } : {}); } catch { /* an empty answer refuses the request */ }
+  });
   ses.setPermissionRequestHandler(async (webContents, permission, callback, details = {}) => {
     if (permission === "clipboard-sanitized-write") return callback(true);
     let completed = false;
@@ -975,6 +990,8 @@ function createView(tab) {
     guardWebContentsNavigation(childWindow.webContents);
   });
   view.webContents.on("did-navigate", (_event, url) => {
+    const saved = !tab.anonymous && state.settings.siteZoom?.[hostOf(url)];
+    view.webContents.setZoomFactor(saved || state.settings.zoom || 1);
     tabActivity.set(tab.id, Date.now());
     const current = findTab(tab.id);
     if (current && updateAutomaticTabTitle(current.tab, current.group.type, fallbackTabTitle(url))) saveState();
@@ -3300,6 +3317,13 @@ const getExtensions = () => extensionStore || (extensionStore = createExtensionS
 app.on("session-created", created => {
   if (app.isReady() && created !== session.defaultSession) getExtensions().loadInto(created);
   created.on("will-download", (_event, item) => {
+    const folder = state.settings?.downloadDir;
+    if (folder && fs.existsSync(folder)) {
+      const { name, ext } = path.parse(path.basename(item.getFilename()) || "download");
+      let target = path.join(folder, name + ext);
+      for (let n = 1; fs.existsSync(target); n++) target = path.join(folder, `${name} (${n})${ext}`);
+      item.setSavePath(target);
+    }
     const entry = { item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: "progressing", paused: false };
     downloads.unshift(entry);
     downloads.splice(30);
@@ -3447,10 +3471,18 @@ ipcMain.handle("bookmarks:context", (event, key) => {
   });
 });
 
+const hostOf = url => { try { const parsed = new URL(url); return /^https?:$/.test(parsed.protocol) ? parsed.hostname : ""; } catch { return ""; } };
+
 function setPageZoom(contents, direction) {
   const factor = direction === "reset" ? state.settings.zoom
     : Math.min(3, Math.max(0.5, Math.round((contents.getZoomFactor() + (direction === "in" ? 0.1 : -0.1)) * 10) / 10));
   contents.setZoomFactor(factor);
+  const host = hostOf(contents.getURL());
+  if (host && !findTab(state.activeTabId)?.tab.anonymous) {
+    const { [host]: _old, ...rest } = state.settings.siteZoom || {};
+    state.settings.siteZoom = factor === state.settings.zoom ? rest : { ...rest, [host]: factor };
+    saveState();
+  }
   mainWindow?.webContents.send("page:zoom", Math.round(factor * 100));
 }
 
@@ -3518,6 +3550,8 @@ ipcMain.handle("group:menu", (event, { groupId, place }) => {
 });
 
 assistant = require("./ai").setupAi({
+  theme: () => (state.settings.theme === "light" || (state.settings.theme === "system" && !nativeTheme.shouldUseDarkColors)) ? "light" : "dark",
+  pageTop: () => (splitTabId ? 0 : views.get(state.activeTabId)?.getBounds().y) || 0,
   browser: {
     list: () => state.groups.map(group => ({ group_id: group.id, name: group.name, tabs: group.tabs.filter(tab => !tab.anonymous)
       .map(tab => ({ tab_id: tab.id, name: tab.name, url: tab.currentUrl || tab.url, active: tab.id === state.activeTabId })) })),
@@ -3540,6 +3574,20 @@ assistant = require("./ai").setupAi({
 });
 ipcMain.handle("ai:enabled", event => { assertTrustedSender(event); return assistant.enabled(); });
 ipcMain.handle("ai:toggle", (event, force) => { assertTrustedSender(event); assistant.toggle(force); });
+
+ipcMain.handle("downloads:folder", async event => {
+  assertTrustedSender(event);
+  const result = await dialog.showOpenDialog(mainWindow, { title: "Папка для загрузок (Отмена — спрашивать каждый раз)", properties: ["openDirectory", "createDirectory"] });
+  state.settings.downloadDir = result.canceled ? "" : result.filePaths[0];
+  saveState(); emitState();
+  return state.settings.downloadDir;
+});
+ipcMain.handle("history:suggest", event => {
+  assertTrustedSender(event);
+  const seen = new Map();
+  for (const item of [...getLibrary().bookmarks, ...getLibrary().history]) if (!seen.has(item.url)) seen.set(item.url, item.title);
+  return [...seen].slice(0, 300).map(([url, title]) => ({ url, title }));
+});
 
 ipcMain.handle("tab:flags-menu", (event, tabId) => {
   assertTrustedSender(event);
@@ -3719,11 +3767,12 @@ ipcMain.handle("sidebar", async (event, { action, url }) => {
   if (action === "menu") {
     const choice = await new Promise(done => {
       let picked = null;
-      Menu.buildFromTemplate([["Пауза (музыка и видео)", "pause"], ["Выгрузить из памяти", "unload"], ["Удалить из боковой панели", "remove"], ["Скрыть боковую панель", "hide"]]
+      Menu.buildFromTemplate([["Пауза (музыка и видео)", "pause"], ["Видео в плавающем окне", "pip"], ["Выгрузить из памяти", "unload"], ["Удалить из боковой панели", "remove"], ["Скрыть боковую панель", "hide"]]
         .map(([label, id]) => ({ label, click: () => { picked = id; } })))
         .popup({ window: mainWindow, callback: () => setImmediate(() => done(picked)) });
     });
     if (choice === "pause") sidebar.pause(url);
+    if (choice === "pip") await pictureInPicture(sidebar.contents(url));
     if (choice === "unload" || choice === "remove") sidebar.remove(url);
     if (choice === "remove") {
       state.settings.sidebarSites = custom.filter(site => site !== url);

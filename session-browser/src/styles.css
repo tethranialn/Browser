@@ -1224,3 +1224,8 @@ input.player-progress { accent-color: var(--accent); cursor: pointer; }
 .nav-button.liked { color: #ff5c7a; }
 .bar-bookmarks { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .bar-bookmarks .bar-bookmark { flex: 0 0 auto; }
+body.animated .tab-chip, body.animated .group-chip, body.animated .nav-button, body.animated .side-item { transition: background-color .15s, border-color .15s, transform .1s, opacity .15s; }
+body.animated .nav-button:active, body.animated .side-item:active { transform: scale(.92); }
+body.animated .app-dialog { animation: appear .16s ease-out; }
+@keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { body.animated * { animation: none !important; transition: none !important; } }

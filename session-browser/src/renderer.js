@@ -1701,7 +1701,7 @@ async function settingsManager() {
       ] },
       { title: "Цвета и шрифт", fields: [
         { name: "colorPreset", label: "Готовая палитра (заменит цвета ниже)", type: "select", value: "",
-          options: [["", "Не менять"], ["graphite", "Графит"], ["ocean", "Океан"], ["plum", "Слива"]].map(([value, label]) => ({ value, label })) },
+          options: [["", "Не менять"], ["graphite", "Графит"], ["forest", "Лес"], ["sand", "Песок (светлая)"], ["ocean", "Океан"], ["plum", "Слива"]].map(([value, label]) => ({ value, label })) },
         { name: "customColors", label: "Использовать свои цвета", type: "checkbox", value: Boolean(current.customColors) },
         ...[["bgColor", "Фон"], ["topBarColor", "Верхняя панель"], ["panelColor", "Нижние панели"], ["buttonColor", "Кнопки и поля"], ["textColor", "Текст"], ["mutedColor", "Второстепенный текст"], ["lineColor", "Линии и рамки"], ["gradientFrom", "Градиент обоев: начало"], ["gradientTo", "Градиент обоев: конец"]]
           .map(([name, label]) => ({ name, label, type: "color", value: current[name] })),
@@ -1717,6 +1717,7 @@ async function settingsManager() {
         { name: "sidebarEnabled", label: "Боковая панель с мессенджерами и музыкой", type: "checkbox", value: current.sidebarEnabled !== false },
         { name: "playerEnabled", label: "Плеер под адресной строкой", type: "checkbox", value: current.playerEnabled !== false },
         { name: "playerYoutube", label: "Показывать плеер для YouTube", type: "checkbox", value: current.playerYoutube !== false },
+        { name: "animations", label: "Анимации интерфейса", type: "checkbox", value: current.animations !== false },
         { name: "showWidgets", label: "Виджеты на стартовой странице", type: "checkbox", value: current.showWidgets !== false }
       ] },
       { title: "Часы и вход на сайты", fields: [
@@ -1741,6 +1742,7 @@ async function settingsManager() {
       { title: "Дополнительно", layout: "vertical", buttons: [
         { label: "Очистить кэш", value: "clear-cache", fullWidth: true },
         { label: "ИИ-помощник", value: "ai", fullWidth: true },
+        { label: "Папка для загрузок", value: "folder", fullWidth: true },
         { label: "Проверить обновления", value: "check-updates", fullWidth: true },
         { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
         { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
@@ -1766,6 +1768,10 @@ async function settingsManager() {
   if (result.action === "about") return aboutDialog();
   const [area, verb] = String(result.action).split("-");
   if (area === "signins" || area === "extensions") return api[area](verb);
+  if (result.action === "folder") {
+    const folder = await api.downloadFolder();
+    return showToast(folder ? `Загрузки сохраняются в ${folder}` : "Папка загрузок будет спрашиваться каждый раз.");
+  }
   if (result.action === "ai") return api.toggleAi(true);
   if (result.action === "check-updates") return api.checkUpdates();
   if (result.action === "accounts") return accountsManager();
@@ -1846,6 +1852,7 @@ function applyTheme() {
     if (settings.customColors) root.setProperty(name, settings[key]); else root.removeProperty(name);
   }
   document.body.classList.toggle("custom-colors", Boolean(settings.customColors));
+  document.body.classList.toggle("animated", settings.animations !== false);
   document.body.classList.toggle("no-outline", settings.tabOutline === false);
   root.setProperty("--ui-font", settings.uiFont || "Segoe UI");
   root.setProperty("--ui-size", `${settings.uiFontSize || 13}px`);
@@ -2162,3 +2169,12 @@ async function showDownloadsPage() {
   await draw();
   downloadsTimer = setInterval(() => (page.contains(list) ? draw().catch(() => {}) : clearInterval(downloadsTimer)), 700);
 }
+
+// Address suggestions from bookmarks and history, refreshed when the field gets focus.
+const suggestionList = Object.assign(document.createElement("datalist"), { id: "addressSuggestions" });
+document.body.append(suggestionList);
+els.address.setAttribute("list", suggestionList.id);
+els.address.addEventListener("focus", async () => {
+  const items = await api.suggestions();
+  suggestionList.replaceChildren(...items.map(item => new Option(item.title || item.url, item.url)));
+});

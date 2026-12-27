@@ -15,11 +15,11 @@ const READ = `(() => {
     elements: els.map((e, id) => ({ id, tag: e.tagName.toLowerCase(), label: label(e) })) });
 })()`;
 
-function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, browser }) {
+function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, browser, pageTop, theme }) {
   const file = () => path.join(app.getPath("userData"), "ai.json");
   const load = () => { try { return JSON.parse(fs.readFileSync(file(), "utf8")); } catch { return {}; } };
   let view = null, open = false, history = [], abort = null, answer = null;
-  let approved = false, chat = null;
+  let approved = false, chat = null, wide = false, askEach = false;
   const chatsFile = () => path.join(app.getPath("userData"), "ai-chats.bin");
   // Chats hold page text, so they are stored encrypted.
   async function loadChats() {
@@ -28,7 +28,8 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     return JSON.parse(await decrypt(raw));
   }
   const storeChats = async chats => fs.writeFileSync(chatsFile(), await encrypt(JSON.stringify(chats.slice(0, 50))), { mode: 0o600 });
-  const trim = messages => JSON.parse(JSON.stringify(messages, (key, value) => typeof value === "string" && value.length > 2000 ? `${value.slice(0, 2000)}…` : value));
+  const trim = messages => JSON.parse(JSON.stringify(messages.map(message => Array.isArray(message.content)
+    ? { ...message, content: message.content.filter(block => !/thinking/.test(block.type)) } : message), (key, value) => typeof value === "string" && value.length > 2000 ? `${value.slice(0, 2000)}…` : value));
   const summaries = chats => chats.map(item => ({ id: item.id, title: item.title }));
   async function saveChat(prompt, text) {
     const chats = await loadChats();
@@ -76,7 +77,7 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     const host = () => new URL(contents.getURL()).host;
     if (name === "navigate") {
       const url = checkUrl(String(input.url));
-      if (!(approved && knownHost(url)) && !await confirm(`Открыть ${url}?`)) return "The user refused.";
+      if (!(approved && !askEach && knownHost(url)) && !await confirm(`Открыть ${url}?`)) return "The user refused.";
       await contents.loadURL(url);
       return "Opened.";
     }
@@ -84,14 +85,14 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     const info = await run(contents, `(() => { const e = window.__ai?.[${id}]; return e && e.isConnected ? { type: e.type || '', label: (e.getAttribute('aria-label') || e.innerText || e.placeholder || e.name || e.tagName).trim().slice(0, 80) } : null; })()`);
     if (!info) return "No such element. Call read_page again.";
     if (name === "click") {
-      if (!approved && !await confirm(`Нажать «${info.label}» на ${host()}?`)) return "The user refused.";
+      if ((!approved || askEach) && !await confirm(`Нажать «${info.label}» на ${host()}?`)) return "The user refused.";
       await run(contents, `window.__ai[${id}].click()`);
       return "Clicked.";
     }
     if (name !== "type_text") return "Unknown tool.";
     if (info.type === "password" || info.type === "file") return "Typing into this field is forbidden.";
     const value = JSON.stringify(String(input.text));
-    if (!approved && !await confirm(`Ввести ${value.slice(0, 200)} в «${info.label}» на ${host()}?`)) return "The user refused.";
+    if ((!approved || askEach) && !await confirm(`Ввести ${value.slice(0, 200)} в «${info.label}» на ${host()}?`)) return "The user refused.";
     await run(contents, `(() => { const e = window.__ai[${id}]; e.focus();
       if (e.isContentEditable) e.textContent = ${value};
       else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, ${value});
@@ -111,38 +112,80 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     }
     win.contentView.addChildView(view); // re-adding keeps it on top of the site
     const [width, height] = win.getContentSize();
-    view.setBounds({ x: width - 372, y: 126, width: 360, height: Math.max(200, height - 138) });
+    const top = pageTop() || 118, size = Math.min(wide ? 560 : 380, width - 40);
+    view.setBounds({ x: width - size - 8, y: top + 8, width: size, height: Math.max(200, height - top - 16) });
   }
 
   const own = (channel, handler) => ipcMain.handle(channel, (event, data) => {
     if (event.sender !== view?.webContents) throw new Error("Недоверенный источник запроса.");
     return handler(data);
   });
-  const status = () => { const c = load(); return { enabled: Boolean(c.enabled), provider: c.provider || "anthropic", model: c.model || "claude-sonnet-5-6", baseUrl: c.baseUrl || "", hasKey: Boolean(c.key) }; };
+  const PROVIDERS = ["anthropic", "openai", "gemini"];
+  // Settings from older versions held a single model.
+  function settings() {
+    const c = load();
+    const profiles = c.profiles || (c.model || c.key ? [{ id: "1", name: c.model || "Claude", provider: c.provider || "anthropic", model: c.model, baseUrl: c.baseUrl || "", key: c.key }] : []);
+    return { enabled: Boolean(c.enabled), active: c.active || profiles[0]?.id || "", profiles, instructions: c.instructions || "",
+      maxSteps: c.maxSteps || 30, askEach: c.askEach === true, stream: c.stream !== false };
+  }
+  const store = value => fs.writeFileSync(file(), JSON.stringify(value), { mode: 0o600 });
+  const status = () => { const c = settings(); return { ...c, theme: theme(), profiles: c.profiles.map(({ key, ...rest }) => ({ ...rest, hasKey: Boolean(key) })) }; };
+  // Each service has its own message format, so after a switch only the plain text is carried over.
+  const plainHistory = () => (chat?.log || []).map(item => ({ role: item.me ? "user" : "assistant", content: item.text }));
   own("ai:status", status);
   own("ai:save", async data => {
-    const old = load();
+    const old = settings();
+    const provider = PROVIDERS.includes(data.provider) ? data.provider : "anthropic";
+    const model = String(data.model || "").trim();
     const baseUrl = String(data.baseUrl || "").trim().replace(/\/+$/, "");
     if (baseUrl && !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(baseUrl)) throw new Error("Адрес API должен начинаться с https://");
-    const next = { enabled: Boolean(data.enabled), provider: data.provider === "openai" ? "openai" : "anthropic", model: String(data.model || "").trim(), baseUrl,
+    if (!model) throw new Error("Укажите модель.");
+    const current = old.profiles.find(item => item.id === data.id);
+    const profile = { id: current?.id || String(Date.now()), name: String(data.name || "").trim().slice(0, 40) || model, provider, model, baseUrl,
+      effort: ["low", "medium", "high"].includes(data.effort) ? data.effort : "",
       // A saved key is never reused for a different service.
-      key: data.key ? await encrypt(data.key) : (old.provider === data.provider && (old.baseUrl || "") === baseUrl ? old.key : undefined) };
-    fs.writeFileSync(file(), JSON.stringify(next), { mode: 0o600 });
-    stop(); history = []; chat = null;
-    getWindow()?.webContents.send("ai:enabled", next.enabled);
+      key: data.key ? await encrypt(data.key) : (current && current.provider === provider && current.baseUrl === baseUrl ? current.key : undefined) };
+    stop(); history = plainHistory();
+    store({ enabled: Boolean(data.enabled), active: profile.id, profiles: current ? old.profiles.map(item => item.id === profile.id ? profile : item) : [...old.profiles, profile],
+      instructions: String(data.instructions || "").slice(0, 4000), maxSteps: Math.max(1, Math.min(100, Number(data.maxSteps) || 30)), askEach: Boolean(data.askEach), stream: Boolean(data.stream) });
+    getWindow()?.webContents.send("ai:enabled", Boolean(data.enabled));
+    return status();
+  });
+  own("ai:use", id => {
+    const c = settings();
+    if (c.profiles.some(item => item.id === id)) { stop(); history = plainHistory(); store({ ...c, active: id }); }
+    return status();
+  });
+  own("ai:forget", id => {
+    const c = settings();
+    const profiles = c.profiles.filter(item => item.id !== id);
+    stop(); history = plainHistory(); store({ ...c, profiles, active: profiles[0]?.id || "" });
     return status();
   });
   own("ai:send", async prompt => {
-    const config = load();
-    if (!config.enabled || !config.key) throw new Error("Включите помощника и укажите API-ключ в настройках панели.");
-    stop(); abort = new AbortController(); approved = false;
-    const result = await runAgent({ config: { ...config, key: await decrypt(config.key) }, history, prompt: String(prompt),
-      runTool: (name, input) => { abort.signal.throwIfAborted(); return tool(name, input); },
-      fetchImpl: (url, options) => net.fetch(url, options), signal: abort.signal });
-    history = result.history;
-    await saveChat(String(prompt), result.text);
-    return result.text;
+    const config = settings();
+    const profile = config.profiles.find(item => item.id === config.active);
+    if (!config.enabled || !profile?.key) throw new Error("Включите помощника и укажите API-ключ в настройках панели.");
+    stop(); const run_ = abort = new AbortController(); approved = false; askEach = config.askEach;
+    const started = Date.now();
+    let partial = "";
+    const done = text => ({ text, seconds: (Date.now() - started) / 1000 });
+    try {
+      const result = await runAgent({ config: { ...profile, key: await decrypt(profile.key), instructions: config.instructions, stream: config.stream },
+        history, prompt: String(prompt), maxSteps: config.maxSteps,
+        onText: text => { partial += text; send("ai:delta", text); }, onStep: name => send("ai:step", name),
+        runTool: (name, input) => { run_.signal.throwIfAborted(); return tool(name, input); },
+        fetchImpl: (url, options) => net.fetch(url, options), signal: run_.signal });
+      history = result.history;
+      await saveChat(String(prompt), partial || result.text);
+      return done(partial || result.text);
+    } catch (error) {
+      if (run_.signal.aborted) return done(partial ? `${partial}\n\n(остановлено)` : "Остановлено.");
+      throw error;
+    }
   });
+  own("ai:stop", stop);
+  own("ai:wide", () => { wide = !wide; layout(true); });
   own("ai:answer", ok => { answer?.(Boolean(ok)); answer = null; });
   own("ai:reset", () => { stop(); history = []; chat = null; });
   own("ai:chats", async () => summaries(await loadChats()));

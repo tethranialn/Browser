@@ -2,18 +2,29 @@
 <html lang="ru"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
 <link rel="stylesheet" href="ai.css"></head><body>
-<header><b>ИИ-помощник</b><span><button id="gear">⚙</button><button id="reset">Новый чат</button><button id="close">×</button></span></header>
+<header><select id="model" title="Модель"></select>
+  <button id="reset" title="Новый чат">＋</button><button id="wide" title="Шире или уже">⇔</button><button id="gear" title="Настройки">⚙</button><button id="close" title="Закрыть">×</button></header>
 <form id="settings" hidden>
-  <label><input id="enabled" type="checkbox"> Включить помощника</label>
-  <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI-совместимый</option></select>
-  <input id="key" type="password" placeholder="API-ключ">
-  <input id="model" placeholder="Модель">
-  <input id="baseUrl" placeholder="Адрес API (необязательно)">
-  <small>Ваши сообщения и текст страницы отправляются выбранному сервису. Помощник видит все обычные вкладки и действует после вашего согласия с планом.</small>
-  <button>Сохранить</button>
+  <label class="check"><input id="enabled" type="checkbox"> Включить помощника</label>
+  <b>Модель</b>
+  <label>Название<input id="name" placeholder="Например: быстрая"></label>
+  <label>Сервис<select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI-совместимый</option></select></label>
+  <label>Идентификатор модели<input id="modelId"></label>
+  <label>API-ключ<input id="key" type="password"></label>
+  <label>Адрес API (необязательно)<input id="baseUrl"></label>
+  <label>Уровень размышлений<select id="effort"><option value="">Как у модели</option><option value="low">Низкий</option><option value="medium">Средний</option><option value="high">Высокий</option></select></label>
+  <div class="row"><button type="button" id="addModel">Ещё одна модель</button><button type="button" id="forget">Удалить модель</button></div>
+  <b>Агент</b>
+  <label>Свои указания<textarea id="instructions" rows="3" placeholder="Например: отвечай кратко"></textarea></label>
+  <label>Предел шагов<input id="maxSteps" type="number" min="1" max="100"></label>
+  <label class="check"><input id="askEach" type="checkbox"> Подтверждать каждое действие</label>
+  <label class="check"><input id="stream" type="checkbox"> Показывать ответ по частям</label>
+  <small>Сообщения и текст страниц отправляются выбранному сервису.</small>
+  <button class="primary">Сохранить</button>
 </form>
 <div id="bar"><select id="chats"></select><button id="remove" title="Удалить этот чат">🗑</button></div>
 <div id="log"></div>
-<div id="confirm" hidden><p></p><button id="yes">Разрешить</button><button id="no">Отклонить</button></div>
-<form id="chat"><input id="prompt" placeholder="Спросите о странице"><button>➤</button></form>
+<div id="confirm" hidden><p></p><div class="row"><button id="yes" class="primary">Разрешить</button><button id="no">Отклонить</button></div></div>
+<div id="quick"><button data-ask="Кратко перескажи эту страницу.">Пересказать</button><button data-ask="Переведи текст этой страницы на русский.">Перевести</button><button data-ask="Объясни простыми словами, о чём эта страница.">Объяснить</button></div>
+<form id="chat"><textarea id="prompt" rows="2" placeholder="Спросите о странице (Shift+Enter — новая строка)"></textarea><button id="send" class="primary">➤</button></form>
 <script src="ai-panel.js"></script></body></html>

@@ -88,6 +88,7 @@ function createSidebar({ getWindow }) {
       source = null;
       return null;
     },
+    contents(url) { return alive(views.get(url)) ? views.get(url).webContents : null; },
     pause(url) {
       if (alive(views.get(url))) views.get(url).webContents.executeJavaScript('document.querySelectorAll("audio,video").forEach(e => e.pause())').catch(() => {});
     },

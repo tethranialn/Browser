@@ -1,38 +1,126 @@
 const $ = id => document.getElementById(id);
-const add = (text, me) => { const d = Object.assign(document.createElement("div"), { className: me ? "msg me" : "msg", textContent: text }); $("log").append(d); d.scrollIntoView(); return d; };
-const fill = s => { for (const id of ["provider", "model", "baseUrl"]) $(id).value = s[id]; $("enabled").checked = s.enabled; $("key").value = ""; $("key").placeholder = s.hasKey ? "Ключ сохранён" : "API-ключ"; };
-ai.call("status").then(s => { fill(s); $("settings").hidden = s.enabled && s.hasKey; });
+const el = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+const STEPS = { read_page: "Читает страницу", click: "Нажимает", type_text: "Вводит текст", navigate: "Открывает адрес", list_tabs: "Смотрит вкладки",
+  switch_tab: "Переключает вкладку", open_tab: "Открывает вкладку", wait_for_page: "Ждёт страницу", propose_plan: "Согласует план" };
+
+// Minimal Markdown built from DOM nodes only: the reply is never treated as HTML.
+function inline(parent, text) {
+  for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+    if (part.startsWith("`") && part.length > 2) parent.append(el("code", "", part.slice(1, -1)));
+    else if (part.startsWith("**") && part.length > 4) parent.append(el("b", "", part.slice(2, -2)));
+    else parent.append(part);
+  }
+}
+function render(box, text) {
+  box.replaceChildren();
+  text.split("```").forEach((chunk, index) => {
+    if (index % 2) {
+      const code = chunk.replace(/^[\w+-]*\n/, "");
+      const pre = el("pre", "", code);
+      const copy = el("button", "copy", "Копировать");
+      copy.onclick = () => navigator.clipboard.writeText(code);
+      box.append(pre, copy);
+      return;
+    }
+    for (const line of chunk.split("\n")) {
+      const heading = /^#{1,4}\s+(.*)/.exec(line), item = /^\s*[-*]\s+(.*)/.exec(line);
+      const row = el("div", heading ? "heading" : item ? "item" : "line");
+      inline(row, heading?.[1] ?? item?.[1] ?? line);
+      box.append(row);
+    }
+  });
+}
+function add(text, me) {
+  const box = el("div", me ? "msg me" : "msg");
+  if (me) box.textContent = text; else render(box, text);
+  $("log").append(box);
+  box.scrollIntoView();
+  return box;
+}
+
+let config = null, editing = "", busy = false, live = null, liveText = "";
+function fillProfile(profile) {
+  editing = profile?.id || "";
+  $("name").value = profile?.name || "";
+  $("provider").value = profile?.provider || "anthropic";
+  $("modelId").value = profile?.model || (editing ? "" : "claude-sonnet-5-6");
+  $("baseUrl").value = profile?.baseUrl || "";
+  $("effort").value = profile?.effort || "";
+  $("key").value = "";
+  $("key").placeholder = profile?.hasKey ? "Ключ сохранён" : "";
+}
+function fill(next) {
+  config = next;
+  document.documentElement.dataset.theme = next.theme;
+  $("model").replaceChildren(...next.profiles.map(item => new Option(item.name, item.id)));
+  $("model").value = next.active;
+  for (const id of ["enabled", "askEach", "stream"]) $(id).checked = next[id];
+  $("instructions").value = next.instructions;
+  $("maxSteps").value = next.maxSteps;
+  fillProfile(next.profiles.find(item => item.id === next.active));
+}
+const report = error => add(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+ai.call("status").then(next => { fill(next); $("settings").hidden = next.enabled && next.profiles.some(item => item.hasKey); });
 $("gear").onclick = () => { $("settings").hidden = !$("settings").hidden; };
 $("close").onclick = () => ai.call("close");
+$("wide").onclick = () => ai.call("wide");
+$("model").onchange = async () => fill(await ai.call("use", $("model").value));
+$("addModel").onclick = () => fillProfile(null);
+$("forget").onclick = async () => { if (editing) fill(await ai.call("forget", editing)); };
+$("settings").onsubmit = async event => {
+  event.preventDefault();
+  const data = { id: editing, model: $("modelId").value };
+  for (const id of ["name", "provider", "key", "baseUrl", "effort", "instructions", "maxSteps"]) data[id] = $(id).value;
+  for (const id of ["enabled", "askEach", "stream"]) data[id] = $(id).checked;
+  try { fill(await ai.call("save", data)); $("settings").hidden = true; } catch (error) { report(error); }
+};
+
 const listChats = async () => {
   const chats = await ai.call("chats");
-  $("chats").replaceChildren(new Option("История чатов…", ""), ...chats.map(c => new Option(c.title, c.id)));
+  $("chats").replaceChildren(new Option("История чатов…", ""), ...chats.map(chat => new Option(chat.title, chat.id)));
 };
 const clearLog = () => { $("log").replaceChildren(); $("confirm").hidden = true; };
 $("reset").onclick = () => { ai.call("reset"); clearLog(); listChats(); };
 $("chats").onchange = async () => {
   if (!$("chats").value) return;
   const log = await ai.call("open", $("chats").value);
-  clearLog(); for (const item of log) add(item.text, item.me);
+  clearLog();
+  for (const item of log) add(item.text, item.me);
 };
 $("remove").onclick = async () => { await ai.call("delete"); clearLog(); listChats(); };
-listChats().catch(error => add(error.message));
-$("settings").onsubmit = async e => {
-  e.preventDefault();
-  try {
-    fill(await ai.call("save", Object.fromEntries([["enabled", $("enabled").checked], ...["provider", "key", "model", "baseUrl"].map(id => [id, $(id).value])])));
-    $("settings").hidden = true;
-  } catch (error) { add(error.message); }
-};
-let busy = false;
-$("chat").onsubmit = async e => {
-  e.preventDefault();
-  const text = $("prompt").value.trim();
+listChats().catch(report);
+
+async function ask(text) {
   if (!text || busy) return;
-  busy = true; $("prompt").value = ""; add(text, true);
-  const wait = add("…");
-  try { wait.textContent = await ai.call("send", text); } catch (error) { wait.textContent = error.message; }
-  busy = false; $("confirm").hidden = true; listChats();
+  busy = true; liveText = "";
+  $("send").textContent = "■"; $("send").title = "Остановить";
+  add(text, true);
+  live = add("…");
+  const started = Date.now();
+  const clock = el("small", "meta");
+  $("log").append(clock);
+  const timer = setInterval(() => { clock.textContent = `${clock.dataset.step || "Думает"} · ${Math.round((Date.now() - started) / 1000)} с`; }, 500);
+  try {
+    const reply = await ai.call("send", text);
+    render(live, reply.text);
+    clock.textContent = `${reply.seconds.toFixed(1)} с`;
+    const copy = el("button", "copy", "Копировать ответ");
+    copy.onclick = () => navigator.clipboard.writeText(reply.text);
+    live.append(copy);
+  } catch (error) { live.remove(); clock.remove(); report(error); }
+  clearInterval(timer);
+  busy = false; live = null; $("send").textContent = "➤"; $("send").title = ""; $("confirm").hidden = true; listChats();
+}
+$("chat").onsubmit = event => {
+  event.preventDefault();
+  if (busy) return ai.call("stop");
+  const text = $("prompt").value.trim();
+  $("prompt").value = "";
+  ask(text);
 };
+$("prompt").onkeydown = event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (!busy) $("chat").requestSubmit(); } };
+for (const button of document.querySelectorAll("#quick button")) button.onclick = () => ask(button.dataset.ask);
+ai.onDelta(text => { if (!live) return; liveText += text; render(live, liveText); $("log").scrollTop = $("log").scrollHeight; });
+ai.onStep(name => { const clock = $("log").querySelector("small:last-of-type"); if (clock) clock.dataset.step = STEPS[name] || name; });
 ai.onConfirm(text => { $("confirm").querySelector("p").textContent = text; $("confirm").hidden = false; });
 for (const [id, ok] of [["yes", true], ["no", false]]) $(id).onclick = () => { $("confirm").hidden = true; ai.call("answer", ok); };
