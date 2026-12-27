@@ -161,11 +161,16 @@ async function run(action) {
   catch (error) { showToast(error.message || "Произошла ошибка."); }
 }
 
+const expandedGroups = new Set();
+let lastActiveGroupId = null;
+
 function render() {
   els.groups.replaceChildren();
   els.tabs.replaceChildren();
 
-  state.groups.forEach(group => {
+  const brave = state.settings?.design !== "classic";
+  const main = state.groups.find(item => item.type === "normal-browser");
+  state.groups.filter(group => !brave || (group !== main && !group.barHidden)).forEach(group => {
     const chip = document.createElement("button");
     chip.className = `group-chip${group.id === state.activeGroupId ? " active" : ""}${group.type === "normal-browser" ? " normal-browser-group" : ""}`;
     chip.draggable = true;
@@ -196,6 +201,7 @@ function render() {
       chip.append(grip, browserMark, label, settings);
     } else chip.append(grip, label, settings);
     chip.addEventListener("click", () => run(() => api.activateGroup({ groupId: group.id })));
+    if (brave) chip.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: group.id, place: "bar" }); });
     chip.addEventListener("dragstart", event => {
       event.dataTransfer.setData("text/group-id", group.id);
       event.dataTransfer.effectAllowed = "move";
@@ -210,14 +216,37 @@ function render() {
   });
 
   const group = activeGroup();
-  if (group) {
-    group.tabs.forEach(tab => {
+  // A group opens in the strip when it becomes active; after that the label collapses it.
+  if (group && group.id !== lastActiveGroupId) expandedGroups.add(group.id);
+  lastActiveGroupId = group?.id || null;
+  const strip = !brave ? (group ? [group] : []) : [...(main ? [main] : []), ...state.groups.filter(item => item !== main && (!item.stripHidden || item === group))];
+  strip.forEach(current => {
+    const grouped = brave && current !== main;
+    const open = !grouped || expandedGroups.has(current.id);
+    if (grouped) {
+      const label = Object.assign(document.createElement("button"), { className: "strip-group", textContent: current.name, title: "Щелчок: развернуть или свернуть. Правая кнопка: меню группы" });
+      label.style.setProperty("--item-color", current.color || "#64748b");
+      label.addEventListener("click", () => run(async () => {
+        if (!expandedGroups.has(current.id)) {
+          expandedGroups.add(current.id);
+          if (current.tabs.length) await api.activateGroup({ groupId: current.id });
+          render();
+        } else {
+          expandedGroups.delete(current.id);
+          if (current.id === state.activeGroupId) await openOrdinaryBrowser();
+          render();
+        }
+      }));
+      label.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: current.id, place: "strip" }); });
+      els.tabs.append(label);
+    }
+    if (open) current.tabs.forEach(tab => {
       const chip = document.createElement("div");
       chip.className = `tab-chip${tab.id === state.activeTabId ? " active" : ""}${tab.isOpen ? "" : " closed"}${tab.anonymous ? " anonymous-tab" : ""}`;
       chip.draggable = true;
       chip.dataset.tabId = tab.id;
       const linkedAccount = (state.accounts || []).find(account => account.id === tab.accountId);
-      const tabColor = tabBehavior.resolveTabColor(tab, linkedAccount, group);
+      const tabColor = tabBehavior.resolveTabColor(tab, linkedAccount, current);
       chip.style.setProperty("--item-color", tabColor);
 
       const dot = document.createElement("span");
@@ -271,7 +300,7 @@ function render() {
       remove.textContent = "×";
       remove.addEventListener("click", event => {
         event.stopPropagation();
-        run(() => deleteTabFromGroup(tab, group));
+        run(() => deleteTabFromGroup(tab, current));
       });
       actions.append(pause, settings, remove);
 
@@ -301,9 +330,16 @@ function render() {
         const fromId = event.dataTransfer.getData("text/tab-id");
         if (fromId && fromId !== tab.id) reorderTabs(group, fromId, tab.id);
       });
+      if (grouped) { chip.classList.add("grouped-tab"); chip.style.setProperty("--group-color", current.color || "#64748b"); }
       els.tabs.append(chip);
     });
-  }
+    if (grouped && open) {
+      const add = Object.assign(document.createElement("button"), { className: "strip-add", textContent: "＋", title: `Новая сессия в группе «${current.name}»` });
+      add.style.setProperty("--item-color", current.color || "#64748b");
+      add.addEventListener("click", () => run(() => addSessionTab(current.id)));
+      els.tabs.append(add);
+    }
+  });
 
   const current = activeTab();
   const shownUrl = current?.currentUrl || current?.url || "";
@@ -320,8 +356,8 @@ function render() {
   lock.textContent = shownUrl.startsWith("https://") ? "🔒" : insecure ? "⚠" : "●";
   lock.title = shownUrl.startsWith("https://") ? "Соединение зашифровано (HTTPS)" : insecure ? "Соединение не защищено (HTTP)" : "";
   els.emptyState.style.display = current ? "none" : "flex";
-  els.addTab.disabled = !group;
-  els.addTab.title = group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
+  els.addTab.disabled = !group && !brave;
+  els.addTab.title = brave ? "Новая вкладка" : group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
   translateDom(document.body);
   requestViewBounds();
   requestAnimationFrame(() => {
@@ -737,6 +773,9 @@ async function groupMenu(group) {
     title: `Настройки группы: ${group.name}`,
     hideGroups: true,
     fields: [
+      { name: "name", label: "Название", value: group.name },
+      ...(group.type === "normal-browser" ? [] : [{ name: "url", label: "Сайт группы", value: group.url, required: true }]),
+      { name: "homeUrl", label: "Домашняя страница", value: group.homeUrl || "" },
       { name: "confirmTabDeletion", label: "Подтверждать удаление вкладок", type: "checkbox", value: group.confirmTabDeletion !== false },
       ...GROUP_PERMISSIONS.map(([name, label]) => ({ name: `perm_${name}`, label: `Разрешения группы · ${label}`, type: "select",
         value: group.permissionDefaults?.[name] || "ask",
@@ -754,6 +793,10 @@ async function groupMenu(group) {
   if (!result) return;
   const action = typeof result === "string" ? result : result.action;
   const values = typeof result === "object" ? (result.values || result) : {};
+  if (values.name && values.name !== group.name) await api.renameGroup({ groupId: group.id, name: values.name });
+  if (values.homeUrl !== undefined && (values.homeUrl !== (group.homeUrl || "") || (values.url ?? group.url) !== group.url)) {
+    await api.updateGroupSettings({ groupId: group.id, url: values.url, homeUrl: values.homeUrl });
+  }
   if (typeof values.confirmTabDeletion === "boolean" && values.confirmTabDeletion !== (group.confirmTabDeletion !== false)) {
     await api.updateGroupSettings({ groupId: group.id, confirmTabDeletion: values.confirmTabDeletion });
     group.confirmTabDeletion = values.confirmTabDeletion;
@@ -1297,6 +1340,11 @@ async function openAllTabsOverview() {
       }
     });
     groupActions.append(openGroup, editGroup, deleteGroup);
+    if (group.barHidden) {
+      const pin = Object.assign(document.createElement("button"), { className: "app-page-button", textContent: english ? "Pin to bar" : "Закрепить на панели" });
+      pin.addEventListener("click", async () => { await api.updateGroupSettings({ groupId: group.id, barHidden: false }); state = await api.getState(); await openAllTabsOverview(); });
+      groupActions.append(pin);
+    }
     groupHeader.append(title, groupActions);
     section.append(groupHeader);
 
@@ -1410,7 +1458,7 @@ function requestViewBounds() {
 
 // Credentials are offered contextually by Chromium field focus; no hotkey or toolbar fill action.
 
-els.addGroup.addEventListener("click", () => run(createGroup));
+els.addGroup.addEventListener("click", () => run(state.settings?.design === "classic" ? createGroup : createIsolatedGroup));
 els.emptyCreateGroup.addEventListener("click", () => run(createGroup));
 els.allTabsButton.addEventListener("click", () => run(openAllTabsOverview));
 for (const rail of [els.groups, els.tabs]) {
@@ -1425,7 +1473,55 @@ for (const rail of [els.groups, els.tabs]) {
 }
 const welcomeHelp = document.getElementById("welcomeHelp");
 if (welcomeHelp) welcomeHelp.addEventListener("click", () => run(showGettingStarted));
-els.addTab.addEventListener("click", () => run(createTab));
+async function newOrdinaryTab() {
+  const main = state.groups.find(item => item.type === "normal-browser");
+  if (state.settings?.design === "classic") return createTab();
+  if (!main) return openOrdinaryBrowser();
+  await api.createTab({ groupId: main.id });
+}
+
+async function addSessionTab(groupId) {
+  await api.activateGroup({ groupId });
+  state = await api.getState();
+  expandedGroups.add(groupId);
+  await createTab();
+}
+
+async function groupCommand(action, groupId) {
+  const group = state.groups.find(item => item.id === groupId);
+  if (!group) return;
+  if (action === "add") return addSessionTab(groupId);
+  if (action === "settings") return groupMenu(group);
+  if (action === "rename") {
+    const name = await askText("Переименовать группу", "Название группы", group.name);
+    if (name) await api.renameGroup({ groupId, name });
+  } else if (action.startsWith("color#")) await api.setGroupColor({ groupId, color: action.slice(5) });
+  else if (action === "color") {
+    const result = await showDialog({ title: "Цвет группы", fields: [{ name: "color", label: "Цвет", type: "color", value: group.color || "#64748b" }], buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }] });
+    if (result?.color) await api.setGroupColor({ groupId, color: result.color });
+  } else if (action === "unpin") await api.updateGroupSettings({ groupId, barHidden: true });
+  else if (action === "close") {
+    // Pages are unloaded; sessions and sign-ins stay.
+    const wasActive = state.activeGroupId === groupId;
+    await api.closeAllGroupTabs({ groupId });
+    await api.updateGroupSettings({ groupId, stripHidden: true });
+    expandedGroups.delete(groupId);
+    state = await api.getState();
+    if (wasActive) await openOrdinaryBrowser();
+    render();
+  } else if (action === "delete" && await askConfirm("Удалить группу?", `Группа «${group.name}», все её вкладки и сессии будут удалены.`, true)) {
+    await api.deleteGroup({ groupId });
+  }
+}
+
+els.addTab.addEventListener("click", () => run(newOrdinaryTab));
+els.tabs.addEventListener("contextmenu", event => { if (event.target === els.tabs) api.stripMenu(); });
+api.onCommand(command => {
+  if (command === "new-ordinary-tab") run(newOrdinaryTab);
+  if (command === "new-session-group") run(createIsolatedGroup);
+  const match = /^group:([^:]+):(.+)$/.exec(command);
+  if (match) run(() => groupCommand(match[1], match[2]));
+});
 els.addTab.addEventListener("contextmenu", event => {
   event.preventDefault();
   const group = activeGroup();
@@ -1702,7 +1798,7 @@ async function aboutDialog() {
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.25.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    message: "{session::browser}\nВерсия 0.26.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
     sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }

@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld("browserAPI", {
   onZoom: callback => ipcRenderer.on("page:zoom", (_event, percent) => callback(percent)),
   toggleMuted: tabId => ipcRenderer.invoke("tab:toggle-muted", tabId),
   tabFlagsMenu: tabId => ipcRenderer.invoke("tab:flags-menu", tabId),
+  stripMenu: () => ipcRenderer.invoke("tabs:strip-menu"),
+  groupContextMenu: payload => ipcRenderer.invoke("group:menu", payload),
   checkUpdates: () => ipcRenderer.invoke("app:check-updates"),
   signins: action => ipcRenderer.invoke(`signins:${action}`),
   extensions: action => ipcRenderer.invoke(`extensions:${action}`),

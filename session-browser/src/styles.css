@@ -1145,3 +1145,7 @@ body[data-design="brave"] .groups { flex: 0 1 auto; }
 body[data-design="brave"] .bar-bookmarks { display: flex; gap: 4px; min-width: 0; overflow: hidden; margin-left: 8px; }
 .bar-bookmark { max-width: 160px; flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 6px; background: transparent; color: inherit; font-size: 12px; padding: 4px 8px; }
 .bar-bookmark:hover { background: var(--accent-soft); }
+.strip-group { flex: 0 0 auto; align-self: center; border: 0; border-radius: 6px; padding: 4px 8px; background: var(--item-color); color: #fff; font-size: 12px; }
+.strip-add { flex: 0 0 auto; border: 0; border-bottom: 2px solid var(--item-color); background: transparent; color: inherit; }
+.grouped-tab { border-bottom: 2px solid var(--group-color) !important; }
+body[data-design="brave"] .tabs { overflow-x: auto; }

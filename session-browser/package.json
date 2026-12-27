@@ -1,6 +1,6 @@
 {
   "name": "private-session-browser",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "private": true,
   "description": "Local-first Electron browser with isolated persistent sessions.",
   "main": "src/main.js",
@@ -9,7 +9,8 @@
     "dist:dir": "electron-builder --dir",
     "dist": "electron-builder --win nsis --x64",
     "dist:portable": "electron-builder --win portable --x64",
-    "test": "node --test"
+    "test": "node --test",
+    "dist:linux": "electron-builder --linux --x64"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -47,7 +48,10 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb",
+        "rpm",
+        "tar.gz"
       ],
       "category": "Network",
       "artifactName": "session-browser-${version}-${arch}.${ext}"
@@ -72,5 +76,10 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11"
+  },
+  "homepage": "https://github.com/tethranialn/Browser",
+  "author": {
+    "name": "tethranialn",
+    "email": "159460032+tethranialn@users.noreply.github.com"
   }
 }

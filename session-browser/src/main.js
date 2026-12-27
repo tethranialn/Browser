@@ -1570,6 +1570,7 @@ ipcMain.handle("group:activate", async (event, { groupId }) => {
   assertTrustedSender(event);
   const group = findGroup(groupId);
   if (!group) throw new Error("Группа не найдена.");
+  group.stripHidden = false; // opening a group brings its label back
   const openTab = group.tabs.find(tab => tab.isOpen);
   if (openTab) return activateTab(openTab.id);
   if (state.activeTabId) {
@@ -1611,6 +1612,18 @@ ipcMain.handle("group:update-settings", (event, payload) => {
   if (!group) throw new Error("Группа не найдена.");
   if (Object.prototype.hasOwnProperty.call(payload, "confirmTabDeletion")) {
     group.confirmTabDeletion = payload.confirmTabDeletion !== false;
+  }
+  for (const flag of ["stripHidden", "barHidden"]) {
+    if (Object.prototype.hasOwnProperty.call(payload, flag)) group[flag] = payload[flag] === true;
+  }
+  if (payload.url !== undefined || payload.homeUrl !== undefined) {
+    const url = group.type === "normal-browser" ? group.url : normalizeUrl(payload.url || group.url);
+    const domain = new URL(url).hostname;
+    if (domain !== group.domain && group.type !== "normal-browser" && group.tabs.length) throw new Error("Сайт можно сменить только у группы без вкладок.");
+    const homeUrl = normalizeUrl(payload.homeUrl || url);
+    const host = new URL(homeUrl).hostname;
+    if (group.type !== "normal-browser" && host !== domain && !host.endsWith(`.${domain}`)) throw new Error("Домашняя страница должна относиться к сайту группы.");
+    Object.assign(group, { url, domain, homeUrl }, group.type === "normal-browser" ? {} : { newTabUrl: homeUrl });
   }
   if (payload.permissionDefaults) {
     group.permissionDefaults = Object.fromEntries(Object.entries(payload.permissionDefaults)
@@ -3272,11 +3285,45 @@ function toggleTabFlag(tabId, flag) {
 }
 
 ipcMain.handle("tab:toggle-muted", (event, tabId) => { assertTrustedSender(event); toggleTabFlag(tabId, "muted"); });
+const GROUP_COLORS = [["Серый", "#64748b"], ["Синий", "#3b82f6"], ["Красный", "#ef4444"], ["Жёлтый", "#d97706"], ["Зелёный", "#16a34a"], ["Розовый", "#db2777"], ["Фиолетовый", "#8b5cf6"], ["Голубой", "#0891b2"]];
+const sendCommand = command => () => mainWindow?.webContents.send("browser:command", command);
+const sessionGroups = () => state.groups.filter(group => group !== state.groups.find(item => item.type === "normal-browser"));
+const newTabItems = () => [
+  { label: "Новая вкладка", click: sendCommand("new-ordinary-tab") },
+  { label: "Новая вкладка в группе", enabled: sessionGroups().length > 0,
+    submenu: sessionGroups().map(group => ({ label: group.name.replace(/&/g, "&&"), click: sendCommand(`group:add:${group.id}`) })) },
+  { label: "Новая группа сессий", click: sendCommand("new-session-group") }
+];
+
+ipcMain.handle("tabs:strip-menu", event => {
+  assertTrustedSender(event);
+  Menu.buildFromTemplate(newTabItems()).popup({ window: mainWindow });
+});
+
+ipcMain.handle("group:menu", (event, { groupId, place }) => {
+  assertTrustedSender(event);
+  const group = findGroup(groupId);
+  if (!group) return;
+  const item = (label, action) => ({ label, click: sendCommand(`group:${action}:${groupId}`) });
+  const settings = item("Настройки группы", "settings");
+  const remove = item("Удалить группу", "delete");
+  const template = place === "bar"
+    ? [item("Закрыть", "close"), item("Открепить от панели", "unpin"),
+      { label: "Вкладки", enabled: group.tabs.length > 0, submenu: group.tabs.map(tab => ({ label: String(tab.name || tab.url).replace(/&/g, "&&"),
+        click: () => activateTab(tab.id).then(() => { group.stripHidden = false; saveState(); emitState(); }).catch(error => console.error(error)) })) },
+      settings, { type: "separator" }, remove]
+    : [item("Переименовать", "rename"),
+      { label: "Цвет", submenu: [...GROUP_COLORS.map(([label, color]) => ({ label, type: "checkbox", checked: group.color === color, click: sendCommand(`group:color${color}:${groupId}`) })), item("Другой…", "color")] },
+      item("Добавить вкладку", "add"), settings, item("Закрыть группу", "close"), { type: "separator" }, remove];
+  Menu.buildFromTemplate(template).popup({ window: mainWindow });
+});
+
 ipcMain.handle("tab:flags-menu", (event, tabId) => {
   assertTrustedSender(event);
   const tab = findTab(tabId)?.tab;
   if (!tab) return;
   Menu.buildFromTemplate([
+    ...newTabItems(), { type: "separator" },
     { label: tab.pinned ? "Открепить вкладку" : "Закрепить вкладку", click: () => toggleTabFlag(tabId, "pinned") },
     { label: tab.muted ? "Включить звук" : "Выключить звук", click: () => toggleTabFlag(tabId, "muted") },
     { label: splitTabId ? "Убрать разделение экрана" : "Показать рядом с текущей", enabled: Boolean(splitTabId) || tabId !== state.activeTabId,
