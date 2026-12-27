@@ -25,3 +25,10 @@ test("shortcuts do not intercept typing or modified combinations", () => {
   assert.equal(resolveBrowserShortcut({ key: "a", control: true }), null);
   assert.equal(resolveBrowserShortcut({ key: "!", code: "Digit1", control: true, shift: true }), "group-1");
 });
+
+require("node:test")("reopen closed tab and anonymous tab", () => {
+  const assert = require("node:assert");
+  const { resolveBrowserShortcut: resolve } = require("../src/shortcuts");
+  assert.strictEqual(resolve({ control: true, shift: true, code: "KeyT" }, true), "reopen-tab");
+  assert.strictEqual(resolve({ control: true, shift: true, code: "KeyN" }), "anonymous-tab");
+});

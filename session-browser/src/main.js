@@ -84,6 +84,25 @@ function clearEphemeralPermissionRules(tabId) {
   for (const key of ephemeralPermissionRules.keys()) if (key.startsWith(prefix)) ephemeralPermissionRules.delete(key);
 }
 
+const ENGINES = ["google", "duckduckgo", "bing", "yandex"];
+function webAddress(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try { return parseWebUrl(/^[a-z]+:/i.test(raw) ? raw : `https://${raw}`).href; } catch { return ""; }
+}
+const isMainGroup = group => Boolean(group) && group === state.groups.find(item => item.type === "normal-browser");
+function engineFor(group, anonymous) {
+  if (anonymous) return state.settings.anonymousSearchEngine;
+  return (isMainGroup(group) && state.settings.searchEngine) || group?.searchEngine || "google";
+}
+// Start and home page of ordinary tabs, taken from the browser settings.
+function startUrl(group, anonymous) {
+  if (!isMainGroup(group)) return group.newTabUrl || searchEngineHome(group.searchEngine);
+  if (state.settings.newTabPage === "blank") return "about:blank";
+  if (state.settings.newTabPage === "url" && state.settings.newTabUrl && !anonymous) return state.settings.newTabUrl;
+  return searchEngineHome(engineFor(group, anonymous));
+}
+
 function normalizeSettings(input = {}) {
   input = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const position = ["left", "right", "top", "bottom"].includes(input.panelPosition) ? input.panelPosition : "top";
@@ -94,6 +113,10 @@ function normalizeSettings(input = {}) {
     theme: input.theme === "light" ? "light" : "dark",
     zoom: Math.min(1.5, Math.max(0.75, Number(input.zoom) || 1)),
     language: input.language === "en" ? "en" : "ru",
+    searchEngine: ENGINES.includes(input.searchEngine) ? input.searchEngine : "",
+    anonymousSearchEngine: ENGINES.includes(input.anonymousSearchEngine) ? input.anonymousSearchEngine : "duckduckgo",
+    newTabPage: ["blank", "url"].includes(input.newTabPage) ? input.newTabPage : "search",
+    newTabUrl: webAddress(input.newTabUrl),
     uiColor, panelPosition: position, autoSuspendMinutes: minutes,
     autoSuspendEnabled: input.autoSuspendEnabled === true,
     hidePanelOnStartup: input.hidePanelOnStartup === true,
@@ -194,7 +217,8 @@ function searchEngineHome(engine) {
   return ({
     google: "https://www.google.com/",
     duckduckgo: "https://duckduckgo.com/",
-    bing: "https://www.bing.com/"
+    bing: "https://www.bing.com/",
+    yandex: "https://ya.ru/"
   })[engine] || "https://www.google.com/";
 }
 
@@ -832,8 +856,18 @@ function createView(tab) {
 
   // Allow ordinary HTTP(S) authentication popups (for example OAuth sign-in).
   // Non-web protocols remain blocked.
-  view.webContents.setWindowOpenHandler(({ url }) => {
+  view.webContents.setWindowOpenHandler(({ url, disposition }) => {
     try {
+      const owner = findTab(tab.id);
+      if (owner?.group.type === "normal-browser" && !tab.anonymous && /^https?:/i.test(url) && disposition.endsWith("-tab")) {
+        const next = { id: makeId("tab"), anonymous: false, name: "Новая вкладка", nameManuallySet: false, email: owner.tab.email || "", accountId: owner.tab.accountId || null,
+          url, currentUrl: url, color: owner.tab.color, pageTitle: "", isOpen: false, loading: false, createdAt: new Date().toISOString() };
+        owner.group.tabs.splice(owner.group.tabs.indexOf(owner.tab) + 1, 0, next);
+        saveState();
+        if (disposition === "foreground-tab") activateTab(next.id).catch(error => console.error(error));
+        else emitState();
+        return { action: "deny" };
+      }
       if (url !== "about:blank") parseWebUrl(url);
       return { action: "allow" };
     } catch {}
@@ -851,6 +885,11 @@ function createView(tab) {
     if (!shortcut) return;
     event.preventDefault();
     handleShortcut(tab.id, shortcut);
+  });
+  view.webContents.on("will-prevent-unload", event => {
+    const leave = dialog.showMessageBoxSync(mainWindow, { type: "question", buttons: ["Уйти", "Остаться"], defaultId: 1, cancelId: 1,
+      message: "Уйти со страницы?", detail: "Несохранённые изменения могут пропасть." }) === 0;
+    if (leave) event.preventDefault();
   });
   view.webContents.on("zoom-changed", (_event, direction) => setPageZoom(view.webContents, direction));
   view.webContents.setAudioMuted(tab.muted === true);
@@ -951,7 +990,14 @@ async function toggleSplit(tabId) {
   emitState();
 }
 
+let assistant = null;
+
 function updateActiveViewBounds(panelWidthOverride = null) {
+  layoutPageViews(panelWidthOverride);
+  assistant?.layout(!appPageVisible);
+}
+
+function layoutPageViews(panelWidthOverride) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const view = state.activeTabId ? views.get(state.activeTabId) : null;
   if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
@@ -1012,6 +1058,7 @@ async function activateTab(tabId) {
   found.tab.lastOpenedAt = new Date().toISOString();
   tabActivity.set(tabId, Date.now());
 
+  emitState();
   const target = found.tab.currentUrl || found.tab.url;
   if (contents.getURL() !== target) {
     try {
@@ -1107,6 +1154,12 @@ function startAutoSuspendMonitor() {
 }
 
 function handlePageCommand(tabId, command) {
+  if (command === "reopen-tab") { reopenClosedTab().catch(error => console.error(error)); return true; }
+  if (command === "anonymous-tab") {
+    mainWindow?.webContents.focus();
+    mainWindow?.webContents.send("browser:command", command);
+    return true;
+  }
   if (command === "bookmark") { toggleActiveBookmark(); return true; }
   if (command === "history") { showLibraryMenu("history"); return true; }
   if (command === "tab-search") {
@@ -1487,18 +1540,19 @@ async function fillFocusedCredential(tabId, accountId, fieldType, targetFrame, t
   return true;
 }
 
-function normalizeNavigationUrl(group, value) {
+function normalizeNavigationUrl(group, value, anonymous = false) {
   const raw = String(value || "").trim();
   if (!raw) throw new Error("Введите адрес сайта или поисковый запрос.");
   if (group?.type === "normal-browser" && raw.toLowerCase() === "about:blank") return "about:blank";
   const isExplicitUrl = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(raw) || /^(localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:[/?#]|$)/i.test(raw) || raw.includes(".") || raw.startsWith("[");
   if (group?.type === "normal-browser" && !isExplicitUrl) {
-    const engine = group.searchEngine || "google";
+    const engine = engineFor(group, anonymous);
     const query = encodeURIComponent(raw);
     const templates = {
       google: `https://www.google.com/search?q=${query}`,
       duckduckgo: `https://duckduckgo.com/?q=${query}`,
-      bing: `https://www.bing.com/search?q=${query}`
+      bing: `https://www.bing.com/search?q=${query}`,
+      yandex: `https://ya.ru/search/?text=${query}`
     };
     return templates[engine] || templates.google;
   }
@@ -1678,7 +1732,7 @@ ipcMain.handle("tab:create", async (event, payload) => {
   assertTrustedSender(event);
   const group = findGroup(payload.groupId);
   if (!group) throw new Error("Группа не найдена.");
-  const url = normalizeNavigationUrl(group, payload.url || (group.type === "normal-browser" ? (group.newTabUrl || searchEngineHome(group.searchEngine)) : (group.homeUrl || group.url || `https://${group.domain}`)));
+  const url = normalizeNavigationUrl(group, payload.url || (group.type === "normal-browser" ? startUrl(group, payload.anonymous === true) : (group.homeUrl || group.url || `https://${group.domain}`)), payload.anonymous === true);
   const hostname = new URL(url).hostname;
   if (group.type !== "normal-browser" && hostname !== group.domain && !hostname.endsWith(`.${group.domain}`)) {
     throw new Error(`Эта вкладка должна открывать сайт ${group.domain}.`);
@@ -1706,7 +1760,8 @@ ipcMain.handle("tab:create", async (event, payload) => {
   };
   group.tabs.push(tab);
   saveState();
-  await activateTab(tab.id);
+  // The tab is shown at once; the page loads in the background.
+  activateTab(tab.id).catch(error => console.error("[PSB new tab]", error));
   return safeStateForRenderer();
 });
 
@@ -1750,6 +1805,19 @@ ipcMain.handle("tab:close", async (event, { tabId }) => {
   return safeStateForRenderer();
 });
 
+const closedTabs = []; // kept in memory only, until the browser is closed
+async function reopenClosedTab() {
+  let entry = closedTabs.pop();
+  while (entry && !findGroup(entry.groupId)) entry = closedTabs.pop();
+  if (!entry) return;
+  const group = findGroup(entry.groupId);
+  const tab = { ...entry.tab, id: makeId("tab"), anonymous: false, currentUrl: entry.tab.url, pageTitle: "", isOpen: false, loading: false, createdAt: new Date().toISOString() };
+  if (tab.accountId && !findAccount(tab.accountId)) Object.assign(tab, { accountId: null, email: "" });
+  group.tabs.splice(entry.index, 0, tab);
+  group.stripHidden = false;
+  await activateTab(tab.id);
+}
+
 ipcMain.handle("tab:delete", async (event, { tabId }) => {
   assertTrustedSender(event);
   const found = findTab(tabId);
@@ -1763,10 +1831,19 @@ ipcMain.handle("tab:delete", async (event, { tabId }) => {
   } else {
     await deletePersistentPartition(tabId);
   }
+  const index = found.group.tabs.findIndex(tab => tab.id === tabId);
+  if (!found.tab.anonymous) {
+    const { name, nameManuallySet, accountId, email, color, pinned } = found.tab;
+    closedTabs.push({ groupId: found.group.id, index, tab: { name, nameManuallySet, accountId, email, color, pinned, url: found.tab.currentUrl || found.tab.url } });
+    if (closedTabs.length > 25) closedTabs.shift();
+  }
   found.group.tabs = found.group.tabs.filter(tab => tab.id !== tabId);
-  if (state.activeTabId === tabId) state.activeTabId = null;
+  const wasActive = state.activeTabId === tabId;
+  if (wasActive) state.activeTabId = null;
   saveState();
   emitState();
+  const neighbour = found.group.tabs[Math.min(index, found.group.tabs.length - 1)];
+  if (wasActive && neighbour && isMainGroup(found.group)) await activateTab(neighbour.id);
   return safeStateForRenderer();
 });
 
@@ -1801,11 +1878,23 @@ ipcMain.handle("tab:update-settings", (event, { tabId, name, accountId, color })
   return safeStateForRenderer();
 });
 
+ipcMain.handle("tab:home", async (event, tabId) => {
+  assertTrustedSender(event);
+  const found = findTab(tabId);
+  if (!found) return;
+  const { group, tab } = found;
+  const url = isMainGroup(group) ? startUrl(group, tab.anonymous) : (group.homeUrl || group.url);
+  const contents = getLiveWebContents(views.get(tabId));
+  tab.currentUrl = url;
+  if (contents) await contents.loadURL(url).catch(error => console.error(error));
+  saveState(); emitState();
+});
+
 ipcMain.handle("tab:navigate", async (event, { tabId, url }) => {
   assertTrustedSender(event);
   const found = findTab(tabId);
   if (!found) throw new Error("Вкладка не найдена.");
-  const normalized = normalizeNavigationUrl(found.group, url);
+  const normalized = normalizeNavigationUrl(found.group, url, found.tab.anonymous);
   const hostname = new URL(normalized).hostname;
   if (found.group.type !== "normal-browser" && hostname !== found.group.domain && !hostname.endsWith(`.${found.group.domain}`)) {
     throw new Error(`Адрес не относится к группе ${found.group.domain}.`);
@@ -3110,6 +3199,17 @@ ipcMain.handle("backup:import", async event => {
 
 // Two copies sharing one profile can corrupt it.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+
+function logError(kind, error) {
+  console.error(kind, error);
+  try {
+    const file = path.join(app.getPath("userData"), "errors.log");
+    if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) fs.rmSync(file);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${kind} ${error?.stack || error}\n`);
+  } catch {}
+}
+process.on("uncaughtException", error => logError("uncaughtException", error));
+process.on("unhandledRejection", error => logError("unhandledRejection", error));
 app.on("second-instance", () => {
   if (!mainWindow) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -3244,6 +3344,11 @@ ipcMain.handle("bookmarks:context", (event, key) => {
   assertTrustedSender(event);
   return new Promise(resolve => {
     Menu.buildFromTemplate([{
+      label: "Открыть в новой вкладке", click: () => {
+        const main = state.groups.find(group => group.type === "normal-browser");
+        if (main) mainWindow.webContents.send("browser:command", `open-url:${key.url}`);
+      }
+    }, { label: "Копировать адрес", click: () => clipboard.writeText(key.url) }, { type: "separator" }, {
       label: state.settings?.language === "en" ? "Delete bookmark" : "Удалить закладку",
       click: () => getLibrary().remove(key?.url, key?.profile)
     }]).popup({ window: mainWindow, callback: () => setImmediate(() => resolve(bookmarkRows())) });
@@ -3292,6 +3397,8 @@ const newTabItems = () => [
   { label: "Новая вкладка", click: sendCommand("new-ordinary-tab") },
   { label: "Новая вкладка в группе", enabled: sessionGroups().length > 0,
     submenu: sessionGroups().map(group => ({ label: group.name.replace(/&/g, "&&"), click: sendCommand(`group:add:${group.id}`) })) },
+  { label: "Новая анонимная вкладка", accelerator: "Ctrl+Shift+N", registerAccelerator: false, click: sendCommand("anonymous-tab") },
+  { label: "Открыть закрытую вкладку", accelerator: "Ctrl+Shift+T", registerAccelerator: false, enabled: closedTabs.length > 0, click: () => reopenClosedTab().catch(error => console.error(error)) },
   { label: "Новая группа сессий", click: sendCommand("new-session-group") }
 ];
 
@@ -3317,6 +3424,21 @@ ipcMain.handle("group:menu", (event, { groupId, place }) => {
       item("Добавить вкладку", "add"), settings, item("Закрыть группу", "close"), { type: "separator" }, remove];
   Menu.buildFromTemplate(template).popup({ window: mainWindow });
 });
+
+assistant = require("./ai").setupAi({
+  app, getWindow: () => mainWindow, encrypt: encryptProtectedString, decrypt: decryptProtectedString,
+  getContents: () => getLiveWebContents(views.get(state.activeTabId)),
+  checkUrl: value => {
+    const found = findTab(state.activeTabId);
+    const url = normalizeNavigationUrl(found.group, value, found.tab.anonymous);
+    const { protocol, hostname } = new URL(url);
+    if (!["http:", "https:"].includes(protocol)) throw new Error("Only http(s).");
+    if (found.group.type !== "normal-browser" && hostname !== found.group.domain && !hostname.endsWith(`.${found.group.domain}`)) throw new Error(`Only ${found.group.domain} in this group.`);
+    return url;
+  }
+});
+ipcMain.handle("ai:enabled", event => { assertTrustedSender(event); return assistant.enabled(); });
+ipcMain.handle("ai:toggle", (event, force) => { assertTrustedSender(event); assistant.toggle(force); });
 
 ipcMain.handle("tab:flags-menu", (event, tabId) => {
   assertTrustedSender(event);

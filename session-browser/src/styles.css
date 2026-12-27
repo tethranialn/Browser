@@ -1149,3 +1149,5 @@ body[data-design="brave"] .bar-bookmarks { display: flex; gap: 4px; min-width: 0
 .strip-add { flex: 0 0 auto; border: 0; border-bottom: 2px solid var(--item-color); background: transparent; color: inherit; }
 .grouped-tab { border-bottom: 2px solid var(--group-color) !important; }
 body[data-design="brave"] .tabs { overflow-x: auto; }
+.app-header .bar-bookmarks, .app-header .bar-bookmarks *, .app-header .strip-group, .app-header .strip-add { -webkit-app-region: no-drag !important; }
+.bar-bookmark { cursor: pointer; }

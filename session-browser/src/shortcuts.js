@@ -11,6 +11,8 @@ function resolveBrowserShortcut(input, editableFocus = false) {
   if (!input.control) return !input.shift ? ({ F5: "reload", F11: "fullscreen" }[input.key] || null) : null;
   // Physical key codes, so these work in any keyboard layout and inside text fields.
   if (input.shift && input.code === "KeyA") return "tab-search";
+  if (input.shift && input.code === "KeyT") return "reopen-tab";
+  if (input.shift && input.code === "KeyN") return "anonymous-tab";
   const command = PAGE_COMMANDS[input.code];
   if (command && (!input.shift || command === "zoom-in")) return command;
   if (editableFocus) return null;

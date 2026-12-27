@@ -161,6 +161,7 @@ async function run(action) {
   catch (error) { showToast(error.message || "Произошла ошибка."); }
 }
 
+const searchOptions = [["google","Google"],["yandex","Яндекс"],["duckduckgo","DuckDuckGo"],["bing","Bing"]].map(([value, label]) => ({ value, label }));
 const expandedGroups = new Set();
 let lastActiveGroupId = null;
 
@@ -974,7 +975,8 @@ async function accountsManager() {
 }
 
 async function deleteTabFromGroup(tab, group) {
-  if (tabBehavior.requiresTabDeletionConfirmation(group)) {
+  const ordinary = state.settings?.design !== "classic" && group === state.groups.find(item => item.type === "normal-browser");
+  if (!ordinary && tabBehavior.requiresTabDeletionConfirmation(group)) {
     const confirmed = await askConfirm("Удалить вкладку?", `Будут удалены вкладка «${tab.name}» и её локальные данные авторизации.`, true);
     if (!confirmed) return;
   }
@@ -1003,7 +1005,7 @@ async function createTab() {
   const group = activeGroup();
   if (!group) return showToast("Сначала создайте группу.");
   if (group.type === "normal-browser") {
-    await api.createTab({ groupId: group.id, url: group.newTabUrl || group.homeUrl || group.url });
+    await api.createTab({ groupId: group.id });
     return;
   }
   const options = [
@@ -1515,10 +1517,24 @@ async function groupCommand(action, groupId) {
 }
 
 els.addTab.addEventListener("click", () => run(newOrdinaryTab));
+const aiButton = Object.assign(document.createElement("button"), { id: "aiButton", className: "nav-button", textContent: "🤖", title: "ИИ-помощник", hidden: true });
+document.getElementById("downloadsButton").after(aiButton);
+aiButton.addEventListener("click", () => api.toggleAi());
+api.aiEnabled().then(value => { aiButton.hidden = !value; });
+api.onAiEnabled(value => { aiButton.hidden = !value; });
 els.tabs.addEventListener("contextmenu", event => { if (event.target === els.tabs) api.stripMenu(); });
 api.onCommand(command => {
   if (command === "new-ordinary-tab") run(newOrdinaryTab);
   if (command === "new-session-group") run(createIsolatedGroup);
+  if (command === "anonymous-tab") run(async () => {
+    const group = state.groups.find(item => item.type === "normal-browser");
+    if (group) await api.createTab({ groupId: group.id, anonymous: true });
+  });
+  if (typeof command !== "string") return; // saved pages arrive as objects
+  if (command.startsWith("open-url:")) run(async () => {
+    const main = state.groups.find(item => item.type === "normal-browser");
+    if (main) await api.createTab({ groupId: main.id, url: command.slice(9) });
+  });
   const match = /^group:([^:]+):(.+)$/.exec(command);
   if (match) run(() => groupCommand(match[1], match[2]));
 });
@@ -1528,7 +1544,7 @@ els.addTab.addEventListener("contextmenu", event => {
   if (!group) return;
   run(async () => {
     const result = await showModalDialog({ title: "Анонимная вкладка", message: "Будет создана временная изолированная сессия без обычных cookies и авторизаций.", buttons: [{ label: "Создать", value: "create", primary: true }, { label: "Отмена", value: null }] });
-    if (result === "create") await api.createTab({ groupId: group.id, url: group.type === "normal-browser" ? (group.newTabUrl || group.homeUrl || group.url) : group.url, anonymous: true });
+    if (result === "create") await api.createTab({ groupId: group.id, url: group.type === "normal-browser" ? "" : group.url, anonymous: true });
   });
 });
 els.back.addEventListener("click", () => api.back());
@@ -1537,7 +1553,7 @@ els.reload.addEventListener("click", () => api.reload());
 els.home.addEventListener("click", () => {
   const tab = activeTab(); const group = activeGroup();
   if (!tab || !group) return showToast("Сначала откройте вкладку.");
-  run(() => api.navigate({ tabId: tab.id, url: group.homeUrl || group.url }));
+  run(() => api.home(tab.id));
 });
 els.startPage.addEventListener("click", () => run(openStartPage));
 els.addressForm.addEventListener("submit", event => {
@@ -1671,6 +1687,13 @@ async function settingsManager() {
       { title: "Разрешения по умолчанию для всего браузера", fields: GROUP_PERMISSIONS.map(([name, label]) => ({ name: `all_${name}`, label, type: "select",
         value: current.permissionDefaults?.[name] || "ask",
         options: [{ value: "ask", label: "Спрашивать" }, { value: "allow", label: "Разрешить" }, { value: "deny", label: "Запретить" }] })) },
+      { title: "Поиск и новая вкладка", fields: [
+        { name: "searchEngine", label: "Поисковая система", type: "select", value: current.searchEngine || "google", options: searchOptions },
+        { name: "anonymousSearchEngine", label: "Поиск в анонимных вкладках", type: "select", value: current.anonymousSearchEngine || "duckduckgo", options: searchOptions },
+        { name: "newTabPage", label: "Новая вкладка и «Домой»", type: "select", value: current.newTabPage || "search", options: [
+          { value: "search", label: "Страница поисковика" }, { value: "blank", label: "Пустая (открывается мгновенно)" }, { value: "url", label: "Свой адрес" }] },
+        { name: "newTabUrl", label: "Свой адрес стартовой страницы", value: current.newTabUrl || "", placeholder: "example.com" }
+      ] },
       { title: "Дизайн", fields: [
         { name: "design", label: "Вид браузера", type: "select", value: current.design || "brave",
           options: [{ value: "brave", label: "Новый (как в Brave)" }, { value: "classic", label: "Классический" }] },
@@ -1695,6 +1718,7 @@ async function settingsManager() {
       ] },
       { title: "Дополнительно", layout: "vertical", buttons: [
         { label: "Очистить кэш", value: "clear-cache", fullWidth: true },
+        { label: "ИИ-помощник", value: "ai", fullWidth: true },
         { label: "Проверить обновления", value: "check-updates", fullWidth: true },
         { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
         { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
@@ -1720,6 +1744,7 @@ async function settingsManager() {
   if (result.action === "about") return aboutDialog();
   const [area, verb] = String(result.action).split("-");
   if (area === "signins" || area === "extensions") return api[area](verb);
+  if (result.action === "ai") return api.toggleAi(true);
   if (result.action === "check-updates") return api.checkUpdates();
   if (result.action === "accounts") return accountsManager();
   if (result.action === "permissions") return permissionsManager();
@@ -1798,7 +1823,7 @@ async function aboutDialog() {
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.26.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    message: "{session::browser}\nВерсия 0.27.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
     sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
@@ -1879,7 +1904,11 @@ api.onCommand(command => {
     const address = document.getElementById("address");
     address.focus(); address.select();
   } else if (command === "new-tab" && group) run(createTab);
-  else if (command === "close-tab" && state?.activeTabId) run(() => api.closeTab({ tabId: state.activeTabId }));
+  else if (command === "close-tab" && state?.activeTabId) {
+    // Ordinary tabs are closed for good (Ctrl+Shift+T brings them back); session tabs are only unloaded.
+    const ordinary = state.settings?.design !== "classic" && group?.type === "normal-browser" && group === state.groups.find(item => item.type === "normal-browser");
+    run(() => ordinary ? api.deleteTab({ tabId: state.activeTabId }) : api.closeTab({ tabId: state.activeTabId }));
+  }
   else if (command === "find" && state?.activeTabId) {
     findTabId = state.activeTabId;
     findUi.findBar.hidden = false;
