@@ -334,12 +334,6 @@ function render() {
       if (grouped) { chip.classList.add("grouped-tab"); chip.style.setProperty("--group-color", current.color || "#64748b"); }
       els.tabs.append(chip);
     });
-    if (grouped && open) {
-      const add = Object.assign(document.createElement("button"), { className: "strip-add", textContent: "＋", title: `Новая сессия в группе «${current.name}»` });
-      add.style.setProperty("--item-color", current.color || "#64748b");
-      add.addEventListener("click", () => run(() => addSessionTab(current.id)));
-      els.tabs.append(add);
-    }
   });
 
   const current = activeTab();
@@ -1055,7 +1049,7 @@ let startTileOrder = [];
 let startPageClockTimer = null;
 
 function applyPanelLayout() {
-  const position = state.settings?.design === "classic" && ["left", "right", "top", "bottom"].includes(state.settings?.panelPosition) ? state.settings.panelPosition : "top";
+  const position = ["left", "right", "top", "bottom"].includes(state.settings?.panelPosition) ? state.settings.panelPosition : "top";
   applyDesign();
   document.body.dataset.panelPosition = position;
   const requestedWidth = Number(state.settings?.panelWidth) || 210;
@@ -1414,8 +1408,14 @@ async function openStartPage() {
   const page = els.appPage;
   page.replaceChildren();
   page.className = "app-page start-page";
+  const paint = css => { page.style.background = css; };
+  api.wallpaper("get").then(css => { if (page.classList.contains("start-page")) paint(css); }).catch(() => {});
   const header = document.createElement("header"); header.className = "app-page-header";
   const back = document.createElement("button"); back.className = "app-page-back"; back.type = "button"; back.textContent = "←"; back.title = "Назад";
+  const wallpaper = Object.assign(document.createElement("button"), { type: "button", className: "app-page-button wallpaper-button", textContent: "Обои" });
+  wallpaper.addEventListener("click", () => run(async () => paint(await api.wallpaper("menu"))));
+  header.append(wallpaper);
+  if (state.settings?.showWidgets !== false) queueMicrotask(() => addWidgets(page).catch(() => {}));
   const heading = document.createElement("h1"); heading.textContent = state.settings?.language === "en" ? "Browser start page" : "Стартовая страница";
   header.append(back, heading);
   const content = document.createElement("div"); content.className = "app-page-content start-page-content";
@@ -1673,7 +1673,7 @@ async function settingsManager() {
       ], buttons: [{ label: "Сохранить настройки", value: "submit", primary: true, fullWidth: true }] },
       { title: "Оформление", fields: [
         { name: "zoom", label: "Масштаб веб-страниц", type: "select", value: String(current.zoom || 1), options: [{ value: "0.75", label: "75%" }, { value: "0.9", label: "90%" }, { value: "1", label: "100%" }, { value: "1.1", label: "110%" }, { value: "1.25", label: "125%" }, { value: "1.5", label: "150%" }] },
-        { name: "panelPosition", label: "Положение панели групп и вкладок", type: "select", value: current.panelPosition || "top", options: [{ value: "top", label: "Сверху" }, { value: "bottom", label: "Снизу" }, { value: "left", label: "Слева" }, { value: "right", label: "Справа" }] },
+        { name: "panelPosition", label: "Расположение панели", type: "select", value: current.panelPosition || "top", options: [{ value: "top", label: "Сверху" }, { value: "bottom", label: "Снизу" }, { value: "left", label: "Слева" }, { value: "right", label: "Справа" }] },
         { name: "panelWidth", label: "Ширина боковой панели", type: "number", min: 170, max: 360, value: current.panelWidth || 210 },
         { name: "uiColor", label: "Цвет интерфейса (HEX)", type: "color", value: current.uiColor || "#8999f7" },
         { name: "groupNameMaxLength", label: "Максимум символов в названии группы", type: "number", min: 8, max: 60, value: current.groupNameMaxLength || 24 },
@@ -1698,6 +1698,11 @@ async function settingsManager() {
         { name: "design", label: "Вид браузера", type: "select", value: current.design || "brave",
           options: [{ value: "brave", label: "Новый (как в Brave)" }, { value: "classic", label: "Классический" }] },
         { name: "showBookmarksBar", label: "Показывать панель групп и закладок", type: "checkbox", value: current.showBookmarksBar !== false }
+      ] },
+      { title: "Боковая панель, плеер, виджеты", fields: [
+        { name: "sidebarEnabled", label: "Боковая панель с мессенджерами и музыкой", type: "checkbox", value: current.sidebarEnabled !== false },
+        { name: "playerEnabled", label: "Плеер под адресной строкой", type: "checkbox", value: current.playerEnabled !== false },
+        { name: "showWidgets", label: "Виджеты на стартовой странице", type: "checkbox", value: current.showWidgets !== false }
       ] },
       { title: "Часы и вход на сайты", fields: [
         { name: "showClock", label: "Показывать дату и время на панели", type: "checkbox", value: current.showClock !== false },
@@ -1823,7 +1828,7 @@ async function aboutDialog() {
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.27.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    message: "{session::browser}\nВерсия 0.29.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
     sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
@@ -2006,3 +2011,68 @@ async function drawBarBookmarks() {
 }
 api.onStateChanged(() => drawBarBookmarks().catch(() => {}));
 drawBarBookmarks().catch(() => {});
+
+// Other pages reuse the same element and must not inherit the wallpaper.
+new MutationObserver(() => { if (!els.appPage.classList.contains("start-page")) els.appPage.style.background = ""; })
+  .observe(els.appPage, { attributes: true, attributeFilter: ["class"] });
+
+const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+const sideStrip = make("nav", "side-strip");
+const playerBar = make("div", "player-bar");
+const track = make("span", "player-track");
+const progress = make("progress", "player-progress");
+const clockText = make("span", "player-time");
+const playerButton = (text, action) => {
+  const button = make("button", "nav-button", text);
+  button.addEventListener("click", () => api.player(action).then(drawPlayer));
+  return button;
+};
+const toggleButton = playerButton("⏸", "toggle");
+playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, playerButton("♥", "like"));
+playerBar.hidden = true;
+document.body.append(sideStrip, playerBar);
+
+const minutes = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+function drawPlayer(found) {
+  playerBar.hidden = !found;
+  document.body.classList.toggle("has-player", Boolean(found));
+  if (!found) return;
+  track.textContent = [found.artist, found.title].filter(Boolean).join(" — ");
+  toggleButton.textContent = found.paused ? "▶" : "⏸";
+  progress.max = found.duration || 1; progress.value = found.time;
+  clockText.textContent = found.duration ? `${minutes(found.time)} / ${minutes(found.duration)}` : "";
+}
+setInterval(() => api.player("state").then(drawPlayer).catch(() => {}), 1000);
+
+async function drawSideStrip(payload = { action: "list" }) {
+  const sites = await api.sidebar(payload);
+  document.body.classList.toggle("has-side-panel", sites.some(site => site.open));
+  sideStrip.replaceChildren(...sites.map(site => {
+    const button = make("button", `side-item${site.open ? " active" : ""}`, site.name.slice(0, 2));
+    button.title = site.name;
+    button.addEventListener("click", () => run(() => drawSideStrip({ action: "toggle", url: site.url })));
+    return button;
+  }));
+  const plus = make("button", "side-item", "+");
+  plus.title = "Добавить сайт";
+  plus.addEventListener("click", () => run(() => drawSideStrip({ action: "add" })));
+  sideStrip.append(plus);
+}
+drawSideStrip().catch(() => {});
+api.onStateChanged(next => document.body.classList.toggle("has-sidebar", next.settings?.sidebarEnabled !== false));
+
+const QUOTES = ["Начать — уже половина дела.", "Лучше сделать сегодня, чем идеально никогда.", "Спешите медленно.", "Порядок во вкладках — порядок в голове."];
+async function addWidgets(page) {
+  const grid = make("section", "widgets");
+  const card = (title, child) => { const box = make("div", "widget"); box.append(make("b", "", title), child); grid.append(box); };
+  const note = make("textarea", "widget-note");
+  note.value = state.settings?.note || ""; note.placeholder = "Заметка…";
+  note.addEventListener("change", () => run(async () => { state = await api.updateSettings({ note: note.value.slice(0, 2000) }); }));
+  card("Заметка", note);
+  const recent = make("div", "widget-list");
+  for (const item of await api.recentHistory()) recent.append(make("span", "", item.title));
+  card("Недавние страницы", recent);
+  card("Мои группы", make("span", "", state.groups.map(group => `${group.name}: ${group.tabs.length}`).join(" · ") || "Пока нет"));
+  card("Цитата дня", make("span", "", QUOTES[new Date().getDate() % QUOTES.length]));
+  (page.querySelector(".start-page-content") || page).append(grid);
+}

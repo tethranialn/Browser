@@ -9,9 +9,10 @@
   <input id="key" type="password" placeholder="API-ключ">
   <input id="model" placeholder="Модель">
   <input id="baseUrl" placeholder="Адрес API (необязательно)">
-  <small>Ваши сообщения и текст страницы отправляются выбранному сервису. Действия на сайте выполняются только после подтверждения.</small>
+  <small>Ваши сообщения и текст страницы отправляются выбранному сервису. Помощник видит все обычные вкладки и действует после вашего согласия с планом.</small>
   <button>Сохранить</button>
 </form>
+<div id="bar"><select id="chats"></select><button id="remove" title="Удалить этот чат">🗑</button></div>
 <div id="log"></div>
 <div id="confirm" hidden><p></p><button id="yes">Разрешить</button><button id="no">Отклонить</button></div>
 <form id="chat"><input id="prompt" placeholder="Спросите о странице"><button>➤</button></form>

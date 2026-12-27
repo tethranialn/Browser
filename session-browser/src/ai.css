@@ -8,3 +8,6 @@ button,input,select{font:inherit;color:inherit;background:#252a35;border:1px sol
 .me{background:#2f4470;align-self:flex-end}
 #chat{display:flex;gap:6px}#prompt{flex:1;min-width:0}
 #confirm{border:1px solid #d9a441;border-radius:8px;padding:8px;overflow-wrap:anywhere}
+#bar { display: flex; gap: 6px; padding: 4px 8px; }
+#chats { flex: 1; min-width: 0; }
+#confirm p { white-space: pre-wrap; }

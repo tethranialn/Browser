@@ -4,7 +4,19 @@ const fill = s => { for (const id of ["provider", "model", "baseUrl"]) $(id).val
 ai.call("status").then(s => { fill(s); $("settings").hidden = s.enabled && s.hasKey; });
 $("gear").onclick = () => { $("settings").hidden = !$("settings").hidden; };
 $("close").onclick = () => ai.call("close");
-$("reset").onclick = () => { ai.call("reset"); $("log").replaceChildren(); $("confirm").hidden = true; };
+const listChats = async () => {
+  const chats = await ai.call("chats");
+  $("chats").replaceChildren(new Option("История чатов…", ""), ...chats.map(c => new Option(c.title, c.id)));
+};
+const clearLog = () => { $("log").replaceChildren(); $("confirm").hidden = true; };
+$("reset").onclick = () => { ai.call("reset"); clearLog(); listChats(); };
+$("chats").onchange = async () => {
+  if (!$("chats").value) return;
+  const log = await ai.call("open", $("chats").value);
+  clearLog(); for (const item of log) add(item.text, item.me);
+};
+$("remove").onclick = async () => { await ai.call("delete"); clearLog(); listChats(); };
+listChats().catch(error => add(error.message));
 $("settings").onsubmit = async e => {
   e.preventDefault();
   try {
@@ -20,7 +32,7 @@ $("chat").onsubmit = async e => {
   busy = true; $("prompt").value = ""; add(text, true);
   const wait = add("…");
   try { wait.textContent = await ai.call("send", text); } catch (error) { wait.textContent = error.message; }
-  busy = false; $("confirm").hidden = true;
+  busy = false; $("confirm").hidden = true; listChats();
 };
 ai.onConfirm(text => { $("confirm").querySelector("p").textContent = text; $("confirm").hidden = false; });
 for (const [id, ok] of [["yes", true], ["no", false]]) $(id).onclick = () => { $("confirm").hidden = true; ai.call("answer", ok); };

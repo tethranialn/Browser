@@ -1,4 +1,4 @@
-const { net, clipboard,
+const { nativeImage, net, clipboard,
   app,
   BrowserWindow,
   WebContentsView,
@@ -11,6 +11,7 @@ const { net, clipboard,
 } = require("electron");
 const { describeDownload } = require("./downloads");
 const { createLibrary } = require("./library");
+const { createSidebar } = require("./sidebar");
 const { createExtensionStore } = require("./extensions");
 const { collectCookies, applyCookies } = require("./cookie-transfer");
 const { isNewer } = require("./updates");
@@ -51,7 +52,7 @@ const DEFAULT_SETTINGS = {
   theme: "dark", zoom: 1, language: "ru", uiColor: "#8999f7",
   autoSuspendEnabled: false, autoSuspendMinutes: 30,
   panelPosition: "top", hidePanelOnStartup: false,
-  design: "brave", showBookmarksBar: true,
+  design: "brave", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
   showClock: true, showClockSeconds: false, keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
   openStartPageOnStartup: true, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
@@ -997,27 +998,29 @@ function updateActiveViewBounds(panelWidthOverride = null) {
   assistant?.layout(!appPageVisible);
 }
 
+const sidebar = createSidebar({ getWindow: () => mainWindow });
+let playerShown = false;
+const STRIP = 48, SIDE_PANEL = 380;
+
 function layoutPageViews(panelWidthOverride) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const view = state.activeTabId ? views.get(state.activeTabId) : null;
-  if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
-
-  // WebContentsView is a native child view and always paints above DOM.
-  // Therefore its rectangle must be calculated in the main process in DIP,
-  // not copied from renderer DOM coordinates (which can diverge under DPI scaling).
   const [width, height] = mainWindow.getContentSize();
-  if (appPageVisible) return;
   const brave = state.settings?.design !== "classic";
-  const position = brave ? "top" : state.settings?.panelPosition || "top";
-  const panelWidth = Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
-  const compactTop = 43;
-  // Must match --chrome-h in styles.css.
-  const topChrome = brave ? (state.settings?.showBookmarksBar === false ? 84 : 118) : position === "top" ? 130 : compactTop;
-  let bounds;
-  if (position === "left") bounds = { x: panelWidth, y: compactTop, width: width - panelWidth, height: height - compactTop };
-  else if (position === "right") bounds = { x: 0, y: compactTop, width: width - panelWidth, height: height - compactTop };
-  else if (position === "bottom") bounds = { x: 0, y: compactTop, width, height: height - compactTop - 76 };
-  else bounds = { x: 0, y: topChrome, width, height: height - topChrome };
+  const position = state.settings?.panelPosition || "top";
+  const extra = playerShown ? 30 : 0;
+  // These sizes must match styles.css.
+  const bars = state.settings?.showBookmarksBar === false ? 84 : 118;
+  const top = (brave ? (position === "top" ? bars : 43) : position === "top" ? 130 : 43) + extra;
+  const strip = state.settings?.sidebarEnabled !== false ? STRIP : 0;
+  const open = strip && sidebar.open && !appPageVisible ? SIDE_PANEL : 0;
+  sidebar.layout(open ? { x: strip, y: top, width: SIDE_PANEL, height: height - top } : null);
+  if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
+  const column = brave ? 230 : Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
+  let bounds = { x: strip + open, y: top, width: width - strip - open, height: height - top };
+  if (position === "left") { bounds.x += column; bounds.width -= column; }
+  else if (position === "right") bounds.width -= column;
+  else if (position === "bottom") bounds.height -= 76;
   bounds = layoutSplit(bounds, view);
   view.setBounds({ x: Math.max(0, bounds.x), y: Math.max(0, bounds.y), width: Math.max(0, bounds.width), height: Math.max(0, bounds.height) });
 }
@@ -3426,6 +3429,15 @@ ipcMain.handle("group:menu", (event, { groupId, place }) => {
 });
 
 assistant = require("./ai").setupAi({
+  browser: {
+    list: () => state.groups.map(group => ({ group_id: group.id, name: group.name, tabs: group.tabs.filter(tab => !tab.anonymous)
+      .map(tab => ({ tab_id: tab.id, name: tab.name, url: tab.currentUrl || tab.url, active: tab.id === state.activeTabId })) })),
+    activate: async tabId => {
+      if (!findTab(tabId) || findTab(tabId).tab.anonymous) throw new Error("Unknown tab.");
+      await mainWindow.webContents.executeJavaScript(`closeStartPage(); browserAPI.activateTab(${JSON.stringify({ tabId })}).then(() => 1)`);
+    },
+    open: (groupId, url) => mainWindow.webContents.executeJavaScript(`closeStartPage(); browserAPI.createTab(${JSON.stringify({ groupId, url })}).then(() => 1)`)
+  },
   app, getWindow: () => mainWindow, encrypt: encryptProtectedString, decrypt: decryptProtectedString,
   getContents: () => getLiveWebContents(views.get(state.activeTabId)),
   checkUrl: value => {
@@ -3550,6 +3562,65 @@ async function installUpdate() {
     buttons: [{ label: "Позже", value: null }, { label: "Закрыть и установить", value: "quit", primary: true }] });
   if (restart) app.quit();
 }
+
+const WALLPAPERS = {
+  sunset: "linear-gradient(160deg, #2b1055, #d53369 55%, #daae51)",
+  ocean: "linear-gradient(160deg, #0f2027, #2c5364 60%, #56ccf2)",
+  forest: "linear-gradient(160deg, #0b1f17, #2f6b4f 60%, #a8c686)"
+};
+const wallpaperFile = () => path.join(app.getPath("userData"), "wallpaper.jpg");
+
+ipcMain.handle("wallpaper", async (event, action) => {
+  assertTrustedSender(event);
+  if (action === "menu") {
+    const picked = await new Promise(resolve => {
+      let value = null;
+      Menu.buildFromTemplate([["Своя картинка…", "custom"], ["Закат", "sunset"], ["Океан", "ocean"], ["Лес", "forest"], ["Без обоев", "none"]]
+        .map(([label, id]) => ({ label, click: () => { value = id; } })))
+        .popup({ window: mainWindow, callback: () => setImmediate(() => resolve(value)) });
+    });
+    if (picked === "custom") {
+      const choice = await dialog.showOpenDialog(mainWindow, { properties: ["openFile"], filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png"] }] });
+      if (!choice.canceled) {
+        const image = nativeImage.createFromPath(choice.filePaths[0]);
+        if (image.isEmpty()) throw new Error("Не удалось прочитать картинку.");
+        const small = image.getSize().width > 2560 ? image.resize({ width: 2560 }) : image;
+        fs.writeFileSync(wallpaperFile(), small.toJPEG(88));
+        state.settings.wallpaper = "custom";
+      }
+    } else if (picked) state.settings.wallpaper = picked;
+    saveState();
+  }
+  const name = state.settings?.wallpaper;
+  if (name === "custom" && fs.existsSync(wallpaperFile())) return `url("data:image/jpeg;base64,${fs.readFileSync(wallpaperFile()).toString("base64")}") center / cover`;
+  return WALLPAPERS[name] || "";
+});
+
+ipcMain.handle("sidebar", async (event, { action, url }) => {
+  assertTrustedSender(event);
+  const custom = state.settings.sidebarSites || [];
+  if (action === "toggle" && [...sidebar.sites.map(site => site[1]), ...custom].includes(url)) sidebar.toggle(url);
+  if (action === "add") {
+    const result = await showInternalDialog({ title: "Свой сайт в боковой панели", fields: [{ name: "url", label: "Адрес", type: "text", required: true }],
+      buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "add", primary: true }] });
+    if (result?.url) {
+      state.settings.sidebarSites = [...custom, parseWebUrl(result.url.includes("://") ? result.url : `https://${result.url}`).toString()];
+      saveState();
+    }
+  }
+  updateActiveViewBounds();
+  return [...sidebar.sites, ...(state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])].map(([name, address]) => ({ name, url: address, open: sidebar.open === address }));
+});
+
+ipcMain.handle("player", async (event, action) => {
+  assertTrustedSender(event);
+  if (action !== "state") sidebar.control(action);
+  const found = state.settings?.playerEnabled === false ? null : await sidebar.read(getLiveWebContents(views.get(state.activeTabId)));
+  if (Boolean(found) !== playerShown) { playerShown = Boolean(found); updateActiveViewBounds(); }
+  return found;
+});
+
+ipcMain.handle("history:recent", event => { assertTrustedSender(event); return getLibrary().history.slice(0, 5).map(({ url, title }) => ({ url, title })); });
 
 ipcMain.handle("library:menu", (event, kind) => {
   assertTrustedSender(event);

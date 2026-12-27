@@ -1,6 +1,6 @@
 {
   "name": "private-session-browser",
-  "version": "0.27.0",
+  "version": "0.29.0",
   "private": true,
   "description": "Local-first Electron browser with isolated persistent sessions.",
   "main": "src/main.js",
@@ -9,7 +9,6 @@
     "dist:dir": "electron-builder --dir",
     "dist": "electron-builder --win nsis --x64",
     "dist:portable": "electron-builder --win portable --x64",
-    "test": "node --test",
     "dist:linux": "electron-builder --linux --x64"
   },
   "devDependencies": {

@@ -17,7 +17,6 @@ npm start
 
 | Команда | Что делает |
 |---|---|
-| `npm test` | тесты |
 | `npm run dist` | установщик для Windows |
 | `npm run dist:portable` | переносная версия |
 | `npm run dist:linux` | AppImage, deb, rpm, tar.gz |
