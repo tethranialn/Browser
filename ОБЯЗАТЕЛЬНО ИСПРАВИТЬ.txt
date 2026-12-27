@@ -1,0 +1,29 @@
+обновления
+
+Надо добавлять это во все релизы отныне
+
+Не удалось проверить обновления: Cannot find latest.yml in the latest release artifacts (https://github.com/tethranialn/Browser/releases/download/v0.27.0/latest.yml): HttpError: 404
+"method: GET url: https://github.com/tethranialn/Browser/releases/download/v0.27.0/latest.yml\n\nPlease double check that your authentication token is correct. Due to security reasons, actual status maybe not reported, but 404.\n"
+Headers: {
+"cache-control": "no-cache",
+"content-encoding": "gzip",
+"content-length": "29",
+"content-security-policy": "default-src 'none'; base-uri 'self'; connect-src 'self'; form-action 'self'; img-src 'self' data:; script-src 'self'; style-src 'unsafe-inline'",
+"content-type": "text/plain; charset=utf-8",
+"date": "Sun, 27 Dec 2026 17:52:17 GMT",
+"referrer-policy": "no-referrer-when-downgrade",
+"server": "github.com",
+"strict-transport-security": "max-age=31536000; includeSubdomains; preload",
+"vary": "X-PJAX, X-PJAX-Container, Turbo-Visit, Turbo-Frame, X-Requested-With, X-GitHub-Client-Version, Accept, Sec-Fetch-Site,Accept-Encoding, Accept, X-Requested-With",
+"x-content-type-options": "nosniff",
+"x-frame-options": "deny",
+"x-github-edge-region": "fra",
+"x-github-request-id": "8562:11DF8E:53C916A:76ABB0D:6B315050",
+"x-xss-protection": "0"
+}
+at createHttpError (C:\Users\tetramania\AppData\Local\Programs\session-browser\resources\app.asar\node_modules\builder-util-runtime\out\httpExecutor.js:53:12)
+at ElectronHttpExecutor.handleResponse (C:\Users\tetramania\AppData\Local\Programs\session-browser\resources\app.asar\node_modules\builder-util-runtime\out\httpExecutor.js:157:20)
+at ClientRequest.<anonymous> (C:\Users\tetramania\AppData\Local\Programs\session-browser\resources\app.asar\node_modules\builder-util-runtime\out\httpExecutor.js:122:26)
+at ClientRequest.emit (node:events:514:28)
+at SimpleURLLoaderWrapper.<anonymous> (node:internal/electron/js2c/browser_init:4:32354)
+at SimpleURLLoaderWrapper.emit (node:events:514:28)
