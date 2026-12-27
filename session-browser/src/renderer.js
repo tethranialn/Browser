@@ -1711,11 +1711,12 @@ async function settingsManager() {
       ] },
       { title: "Виджеты стартовой страницы", fields: [["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"]]
         .map(([id, label]) => ({ name: `nowidget_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenWidgets?.includes(id)) })) },
-      { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"]]
+      { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"], ["accountsButton", "Менеджер аккаунтов"], ["allTabsButton", "Все группы и вкладки"]]
         .map(([id, label]) => ({ name: `hide_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenButtons?.includes(id)) })) },
       { title: "Боковая панель, плеер, виджеты", fields: [
         { name: "sidebarEnabled", label: "Боковая панель с мессенджерами и музыкой", type: "checkbox", value: current.sidebarEnabled !== false },
         { name: "playerEnabled", label: "Плеер под адресной строкой", type: "checkbox", value: current.playerEnabled !== false },
+        { name: "playerYoutube", label: "Показывать плеер для YouTube", type: "checkbox", value: current.playerYoutube !== false },
         { name: "showWidgets", label: "Виджеты на стартовой странице", type: "checkbox", value: current.showWidgets !== false }
       ] },
       { title: "Часы и вход на сайты", fields: [
@@ -1848,7 +1849,7 @@ function applyTheme() {
   document.body.classList.toggle("no-outline", settings.tabOutline === false);
   root.setProperty("--ui-font", settings.uiFont || "Segoe UI");
   root.setProperty("--ui-size", `${settings.uiFontSize || 13}px`);
-  for (const id of ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton"]) {
+  for (const id of ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton", "accountsButton", "allTabsButton"]) {
     const button = document.getElementById(id);
     if (button) button.hidden = Boolean(settings.hiddenButtons?.includes(id));
   }
@@ -1976,38 +1977,15 @@ api.onZoom(showZoom);
 api.onStateChanged(() => api.pageZoom("get").then(showZoom).catch(() => {}));
 zoomButton.addEventListener("click", () => run(() => api.pageZoom("menu")));
 
-async function openBookmarksPage() {
-  let rows = await api.bookmarks("list");
-  const page = els.appPage;
-  const element = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
-  page.className = "app-page bookmarks-page";
-  const header = element("header", "app-page-header");
-  const back = element("button", "app-page-back", "←");
-  const toggle = element("button", "app-page-button", "Добавить или убрать текущую страницу");
-  const list = element("div", "app-page-content");
-  header.append(back, element("h1", "", "Закладки"), toggle);
-  let dragged = null;
-  const draw = () => {
-    list.replaceChildren(...rows.map((row, index) => {
-      const item = element("button", "app-page-button bookmark-row", row.label);
-      item.title = row.url; item.draggable = true;
-      item.addEventListener("click", () => { closeStartPage(); run(() => api.bookmarks("open", row)); });
-      item.addEventListener("contextmenu", async event => { event.preventDefault(); event.stopPropagation(); rows = await api.bookmarks("context", row); draw(); });
-      item.addEventListener("dragstart", () => { dragged = index; });
-      item.addEventListener("dragover", event => event.preventDefault());
-      item.addEventListener("drop", async event => { event.preventDefault(); rows = await api.bookmarks("move", { from: dragged, to: index }); draw(); });
-      return item;
-    }));
-    if (!rows.length) list.append(element("p", "", "Пока пусто"));
-  };
-  draw();
-  back.addEventListener("click", closeStartPage);
-  toggle.addEventListener("click", async () => { rows = await api.bookmarks("toggle"); draw(); });
-  page.replaceChildren(header, list); page.hidden = false;
-  document.body.classList.add("internal-page-open", "start-page-open");
-  if (!await api.setViewVisible(false).catch(() => false)) closeStartPage();
-}
-document.getElementById("bookmarksButton").addEventListener("click", () => run(openBookmarksPage));
+const starButton = document.getElementById("bookmarksButton");
+starButton.title = "Добавить или убрать закладку (Ctrl+D). Правая кнопка: список закладок";
+starButton.addEventListener("click", () => run(async () => {
+  if (!activeTab() || !els.appPage.hidden) return showToast("Сначала откройте страницу.");
+  await api.bookmarks("toggle");
+  await drawBarBookmarks();
+  if (state.settings?.showBookmarksBar === false) showToast(starButton.textContent === "★" ? "Закладка добавлена." : "Закладка убрана.");
+}));
+starButton.addEventListener("contextmenu", event => { event.preventDefault(); api.libraryMenu("bookmarks"); });
 
 const barBookmarks = Object.assign(document.createElement("div"), { className: "bar-bookmarks" });
 document.querySelector(".group-row").append(barBookmarks);
@@ -2033,12 +2011,21 @@ async function openOrdinaryBrowser() {
   else await api.activateTab({ groupId: group.id, tabId: (group.tabs.find(tab => tab.id === state.activeTabId) || group.tabs[0]).id });
 }
 
+let drawnBookmarks = "", draggedBookmark = null;
 async function drawBarBookmarks() {
   const rows = await api.bookmarks("list");
-  barBookmarks.replaceChildren(...rows.slice(0, 12).map(row => {
-    const button = Object.assign(document.createElement("button"), { className: "bar-bookmark", textContent: row.label.split("  —  ")[0], title: row.url });
+  const url = activeTab()?.currentUrl;
+  starButton.textContent = rows.some(row => row.url === url) ? "★" : "☆";
+  const signature = JSON.stringify(rows);
+  if (signature === drawnBookmarks) return; // nothing to redraw
+  drawnBookmarks = signature;
+  barBookmarks.replaceChildren(...rows.map((row, index) => {
+    const button = Object.assign(document.createElement("button"), { className: "bar-bookmark", textContent: row.label.split("  —  ")[0], title: row.url, draggable: true });
     button.addEventListener("click", () => run(() => api.bookmarks("open", row)));
     button.addEventListener("contextmenu", async event => { event.preventDefault(); await api.bookmarks("context", row); drawBarBookmarks(); });
+    button.addEventListener("dragstart", () => { draggedBookmark = index; });
+    button.addEventListener("dragover", event => event.preventDefault());
+    button.addEventListener("drop", async event => { event.preventDefault(); if (draggedBookmark !== null) await api.bookmarks("move", { from: draggedBookmark, to: index }); draggedBookmark = null; drawBarBookmarks(); });
     return button;
   }));
 }
@@ -2066,7 +2053,7 @@ const playerButton = (text, action) => {
 };
 const toggleButton = playerButton("⏸", "toggle");
 const likeButton = playerButton("♡", "like");
-playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, likeButton, playerButton("✕", "close"));
+playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, likeButton, playerButton("⧉", "pip"), playerButton("✕", "close"));
 playerBar.hidden = true;
 document.body.append(sideStrip, playerBar);
 
@@ -2084,7 +2071,12 @@ function drawPlayer(found) {
   likeButton.title = found.liked === null ? "Лайк: состояние неизвестно" : found.liked ? "Лайк стоит" : "Поставить лайк";
   clockText.textContent = found.duration ? `${minutes(found.time)} / ${minutes(found.duration)}` : "";
 }
-setInterval(() => api.player("state").then(drawPlayer).catch(() => {}), 1000);
+let playerBusy = false;
+setInterval(() => {
+  if (playerBusy || document.hidden || (state?.settings?.playerEnabled === false && playerBar.hidden)) return;
+  playerBusy = true;
+  api.player("state").then(drawPlayer).catch(() => {}).finally(() => { playerBusy = false; });
+}, 1000);
 
 async function drawSideStrip(payload = { action: "list" }) {
   const sites = await api.sidebar(payload);

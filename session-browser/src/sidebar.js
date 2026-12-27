@@ -2,15 +2,43 @@
 const { WebContentsView, session, net } = require("electron");
 
 const SITES = [["Telegram", "https://web.telegram.org/"], ["ВКонтакте", "https://vk.com/im"], ["WhatsApp", "https://web.whatsapp.com/"], ["Яндекс Музыка", "https://music.yandex.ru/"]];
-const STATE = `(() => { const m = navigator.mediaSession?.metadata; const a = [...document.querySelectorAll("audio,video")].find(e => e.duration);
-  return m || a && !a.paused ? { title: m?.title || document.title, artist: m?.artist || "", paused: a ? a.paused : navigator.mediaSession.playbackState !== "playing", time: a?.currentTime || 0, duration: a?.duration || 0 } : null; })()`;
+// Runs in the page: music sites play through audio objects that are never added to the document.
+const HOOK = `(() => { if (window.__psb) return; const p = window.__psb = { media: new Set(), current: null, handlers: {}, position: null };
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...args) { p.media.add(this); p.current = this; if (p.media.size > 8) p.media.delete(p.media.values().next().value); return play.apply(this, args); };
+  const session = navigator.mediaSession; if (!session) return;
+  const set = session.setActionHandler.bind(session);
+  session.setActionHandler = (name, handler) => { p.handlers[name] = handler; return set(name, handler); };
+  const place = session.setPositionState?.bind(session);
+  if (place) session.setPositionState = state => { p.position = state ? { ...state, at: Date.now() } : null; return place(state); };
+})()`;
+// The playing element, its reported position, or the page's own time slider.
+const FIND = `const p = window.__psb;
+  const list = [p?.current, ...(p?.media || []), ...document.querySelectorAll("audio,video")].filter(e => e && Number.isFinite(e.duration) && e.duration > 0);
+  const a = list.find(e => !e.paused) || list[0];
+  const slider = [...document.querySelectorAll("input[type=range]")].find(e => /таймкод|timecode|перемот|seek|прогресс трека/i.test((e.getAttribute("aria-label") || "") + " " + e.name));`;
+const STATE = `(() => { ${FIND} const m = navigator.mediaSession?.metadata; const s = p?.position;
+  if (!m && !(a && !a.paused)) return null;
+  const paused = a ? a.paused : navigator.mediaSession.playbackState !== "playing";
+  let time = 0, duration = 0;
+  if (a) { time = a.currentTime; duration = a.duration; }
+  else if (s?.duration) { duration = s.duration; time = Math.min(duration, s.position + (paused ? 0 : (Date.now() - s.at) / 1000 * (s.playbackRate || 1))); }
+  else if (slider) { time = Number(slider.value) || 0; duration = Number(slider.max) || 0; }
+  return { title: m?.title || document.title, artist: m?.artist || "", paused, time, duration }; })()`;
 const LIKED = `[...document.querySelectorAll("button,[role=button]")].map(b => [b, b.getAttribute("aria-label") || b.title || ""]).filter(([, t]) => /нравится|лайк|like/i.test(t) && !/^не |dislike/i.test(t)).map(([b, t]) => b.getAttribute("aria-pressed") === "true" || /убрать|удалить|unlike|remove/i.test(t))[0] ?? null`;
 const LABELS = { prev: "предыдущ|previous", next: "следующ|next", like: "нравится|лайк|like", toggle: "пауза|играть|воспроизв|pause|play" };
 
-const control = (action, value) => `(() => { const a = [...document.querySelectorAll("audio,video")].find(e => e.duration);
-  if (${JSON.stringify(action)} === "seek") { if (a) a.currentTime = ${Number(value) || 0}; return; }
-  if (${JSON.stringify(action)} === "toggle" && a) return a.paused ? a.play() : a.pause();
-  const re = new RegExp(${JSON.stringify(LABELS[action])}, "i");
+const control = (action, value) => `(() => { ${FIND} const action = ${JSON.stringify(action)}; const h = p?.handlers || {};
+  if (action === "seek") { const t = ${Number(value) || 0};
+    if (h.seekto) return h.seekto({ action: "seekto", seekTime: t });
+    if (a) { a.currentTime = t; return; }
+    if (slider) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(slider, t);
+      slider.dispatchEvent(new Event("input", { bubbles: true })); slider.dispatchEvent(new Event("change", { bubbles: true })); }
+    return; }
+  if (action === "toggle") { if (a) return a.paused ? a.play() : a.pause(); }
+  const name = action === "next" ? "nexttrack" : action === "prev" ? "previoustrack" : null;
+  if (name && h[name]) return h[name]({ action: name });
+  const re = new RegExp(${JSON.stringify(LABELS[action] || "$^")}, "i");
   [...document.querySelectorAll("button,[role=button]")].find(b => { const t = b.getAttribute("aria-label") || b.title || ""; return re.test(t) && !/^не |dislike/i.test(t); })?.click(); })()`;
 
 function createSidebar({ getWindow }) {
@@ -29,6 +57,7 @@ function createSidebar({ getWindow }) {
     }
     const created = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true } });
     created.webContents.setWindowOpenHandler(({ url: next }) => ({ action: /^(https:|about:blank)/.test(next) ? "allow" : "deny" }));
+    created.webContents.on("dom-ready", () => created.webContents.executeJavaScript(HOOK).catch(() => {}));
     created.webContents.loadURL(url).catch(() => {});
     views.set(url, created);
     return created;
@@ -50,8 +79,9 @@ function createSidebar({ getWindow }) {
       getWindow().contentView.addChildView(item);
       item.setBounds(bounds);
     },
-    async read(extra) {
+    async read(extra, allowed = () => true) {
       for (const contents of [...[...views.values()].filter(alive).map(item => item.webContents), extra].filter(Boolean)) {
+        if (!allowed(contents.getURL())) continue;
         const found = await contents.executeJavaScript(STATE).catch(() => null);
         if (found) { source = contents; return { ...found, liked: await contents.executeJavaScript(LIKED).catch(() => null) }; }
       }
@@ -72,4 +102,4 @@ function createSidebar({ getWindow }) {
   };
 }
 
-module.exports = { createSidebar };
+module.exports = { createSidebar, HOOK };

@@ -11,7 +11,7 @@ const { nativeImage, net, clipboard,
 } = require("electron");
 const { describeDownload } = require("./downloads");
 const { createLibrary } = require("./library");
-const { createSidebar } = require("./sidebar");
+const { createSidebar, HOOK: MEDIA_HOOK } = require("./sidebar");
 const { createExtensionStore } = require("./extensions");
 const { collectCookies, applyCookies } = require("./cookie-transfer");
 const { isNewer } = require("./updates");
@@ -123,7 +123,7 @@ function normalizeSettings(input = {}) {
     ...Object.fromEntries(["bgColor", "topBarColor", "panelColor", "buttonColor", "textColor", "mutedColor", "lineColor", "gradientFrom", "gradientTo"].map(key => [key, normalizeColor(input[key], DEFAULT_SETTINGS[key])])),
     uiFont: ["", "Arial", "Verdana", "Tahoma", "Georgia", "Consolas"].includes(input.uiFont) ? input.uiFont : "",
     uiFontSize: Math.min(18, Math.max(11, Number(input.uiFontSize) || 13)),
-    hiddenButtons: ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton"].filter(id => input[`hide_${id}`] ?? input.hiddenButtons?.includes(id)),
+    hiddenButtons: ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton", "accountsButton", "allTabsButton"].filter(id => input[`hide_${id}`] ?? input.hiddenButtons?.includes(id)),
     design: ["legacy", "classic"].includes(input.design) ? "legacy" : "new",
     hiddenWidgets: ["note", "recent", "groups", "quote"].filter(id => input[`nowidget_${id}`] ?? input.hiddenWidgets?.includes(id)),
     uiColor, panelPosition: position, autoSuspendMinutes: minutes,
@@ -647,7 +647,26 @@ function emitTabStatus(tabId, patch) {
   emitStateSoon();
 }
 
+async function pictureInPicture(contents) {
+  if (!contents) return;
+  // Sites with their own right-click menu hide ours, so this is also reachable from the tab menu and the player.
+  for (const frame of contents.mainFrame.framesInSubtree) {
+    const ok = await frame.executeJavaScript(`(async () => {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return true; }
+      const area = v => v.clientWidth * v.clientHeight;
+      const video = [...document.querySelectorAll("video")].filter(v => v.readyState).sort((a, b) => (a.paused - b.paused) || area(b) - area(a))[0];
+      if (!video) return false;
+      video.disablePictureInPicture = false;
+      await video.requestPictureInPicture();
+      return true;
+    })()`, true).catch(() => false);
+    if (ok) return;
+  }
+  await notify("Плавающее окно", "На странице не нашлось видео, которое можно открепить. Запустите его и попробуйте ещё раз.");
+}
+
 function installContextMenu(targetWebContents, tabId, ownerView) {
+  targetWebContents.on("dom-ready", () => targetWebContents.executeJavaScript(MEDIA_HOOK).catch(() => {}));
   targetWebContents.on("will-navigate", async (event, url) => {
     if (!/^(mailto|tel):/i.test(url)) return;
     event.preventDefault();
@@ -3398,7 +3417,7 @@ function toggleActiveBookmark() {
   const contents = getLiveWebContents(views.get(state.activeTabId));
   if (contents) {
     const context = pageContext(state.activeTabId);
-    if (context) getLibrary().toggle(contents.getURL(), contents.getTitle(), context);
+    if (context) { getLibrary().toggle(contents.getURL(), contents.getTitle(), context); emitState(); }
   }
 }
 
@@ -3530,6 +3549,7 @@ ipcMain.handle("tab:flags-menu", (event, tabId) => {
     ...newTabItems(), { type: "separator" },
     { label: tab.pinned ? "Открепить вкладку" : "Закрепить вкладку", click: () => toggleTabFlag(tabId, "pinned") },
     { label: tab.muted ? "Включить звук" : "Выключить звук", click: () => toggleTabFlag(tabId, "muted") },
+    { label: "Видео в плавающем окне", enabled: views.has(tabId), click: () => pictureInPicture(getLiveWebContents(views.get(tabId))) },
     { label: splitTabId ? "Убрать разделение экрана" : "Показать рядом с текущей", enabled: Boolean(splitTabId) || tabId !== state.activeTabId,
       click: () => toggleSplit(tabId).catch(error => console.error(error)) }
   ]).popup({ window: mainWindow });
@@ -3714,7 +3734,7 @@ ipcMain.handle("sidebar", async (event, { action, url }) => {
   }
   if (action === "add") {
     const result = await showInternalDialog({ title: "Свой сайт в боковой панели", fields: [{ name: "url", label: "Адрес", type: "text", required: true }],
-      buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "add", primary: true }] });
+      buttons: [{ label: "Отмена", value: null }, { label: "Добавить", value: "submit", primary: true }] });
     if (result?.url) {
       const added = parseWebUrl(result.url.includes("://") ? result.url : `https://${result.url}`).toString();
       if (sidebar.sites.some(site => site[1] === added)) state.settings.hiddenSites = (state.settings.hiddenSites || []).filter(site => site !== added);
@@ -3731,8 +3751,10 @@ let playerDismissed = false;
 ipcMain.handle("player", async (event, action, value) => {
   assertTrustedSender(event);
   if (action === "close") playerDismissed = true;
+  else if (action === "pip") await pictureInPicture(getLiveWebContents(views.get(state.activeTabId)));
   else if (action !== "state") sidebar.control(action, value);
-  const found = playerDismissed || state.settings?.playerEnabled === false ? null : await sidebar.read(getLiveWebContents(views.get(state.activeTabId)));
+  const found = playerDismissed || state.settings?.playerEnabled === false ? null : await sidebar.read(getLiveWebContents(views.get(state.activeTabId)),
+    url => state.settings?.playerYoutube !== false || !/^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\//i.test(url));
   if (Boolean(found) !== playerShown) { playerShown = Boolean(found); updateActiveViewBounds(); }
   return found;
 });

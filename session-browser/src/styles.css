@@ -1222,3 +1222,5 @@ button, input, select, textarea, .app-page, .widget, .clock { font-family: var(-
 .download-row b { flex: 1 1 100%; overflow-wrap: anywhere; }
 input.player-progress { accent-color: var(--accent); cursor: pointer; }
 .nav-button.liked { color: #ff5c7a; }
+.bar-bookmarks { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.bar-bookmarks .bar-bookmark { flex: 0 0 auto; }

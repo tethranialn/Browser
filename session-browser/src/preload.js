@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld("browserAPI", {
   extensions: action => ipcRenderer.invoke(`extensions:${action}`),
   wallpaper: action => ipcRenderer.invoke("wallpaper", action),
   downloads: (action, id) => ipcRenderer.invoke("downloads", action, id),
+  libraryMenu: kind => ipcRenderer.invoke("library:menu", kind),
   sidebar: payload => ipcRenderer.invoke("sidebar", payload),
   player: (action, value) => ipcRenderer.invoke("player", action, value),
   recentHistory: () => ipcRenderer.invoke("history:recent"),
