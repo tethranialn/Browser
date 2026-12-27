@@ -5,7 +5,7 @@ const {
   updateAutomaticTabTitle,
   resolveTabColor,
   requiresTabDeletionConfirmation
-} = require("./src/tab-behavior");
+} = require("../src/tab-behavior");
 
 test("regular-browser tab titles fall back to the current site host", () => {
   assert.equal(fallbackTabTitle("https://www.example.com/path"), "example.com");

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { resolveBrowserShortcut } = require("./src/shortcuts");
+const { resolveBrowserShortcut } = require("../src/shortcuts");
 
 test("Ctrl+1..9 switches tabs and Ctrl+Shift+1..9 selects groups", () => {
   for (let index = 1; index <= 9; index++) {

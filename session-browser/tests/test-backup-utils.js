@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { collectProfileFiles, shouldImportPartitionProfile, isSafeProfileRelativePath, profilePathCollisionKey } = require("./src/backup-utils");
+const { collectProfileFiles, shouldImportPartitionProfile, isSafeProfileRelativePath, profilePathCollisionKey } = require("../src/backup-utils");
 
 function temporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "psb-backup-files-"));
@@ -66,7 +66,7 @@ test("merge keeps existing Chromium profile data while replace imports it", () =
 test("archive reader verifies file identity across the restart boundary", () => {
   const root = temporaryDirectory();
   try {
-    const { readVerifiedArchive } = require("./src/backup-utils");
+    const { readVerifiedArchive } = require("../src/backup-utils");
     const archivePath = path.join(root, "sample.psbbackup");
     fs.writeFileSync(archivePath, "verified archive bytes");
     const first = readVerifiedArchive(archivePath, { maxBytes: 1024 });

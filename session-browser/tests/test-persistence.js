@@ -8,7 +8,7 @@ const {
   readJsonWithBackup,
   commitJsonPairTransaction,
   recoverJsonPairTransaction
-} = require("./src/persistence");
+} = require("../src/persistence");
 
 function temporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "psb-persistence-test-"));

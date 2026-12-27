@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { preparePartitionImport, recoverPartitionImport } = require("./src/partition-transaction");
+const { preparePartitionImport, recoverPartitionImport } = require("../src/partition-transaction");
 
 function makeTemp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "psb-partition-test-"));
