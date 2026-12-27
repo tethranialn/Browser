@@ -1,6 +1,6 @@
 {
   "name": "private-session-browser",
-  "version": "0.18.0",
+  "version": "0.25.0",
   "private": true,
   "description": "Local-first Electron browser with isolated persistent sessions.",
   "main": "src/main.js",
@@ -17,6 +17,13 @@
   },
   "build": {
     "appId": "local.private-session-browser",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "tethranialn",
+        "repo": "Browser"
+      }
+    ],
     "productName": "{session::browser}",
     "directories": {
       "output": "release"
@@ -31,6 +38,19 @@
         "nsis"
       ],
       "icon": "build/icon.ico"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network",
+      "artifactName": "session-browser-${version}-${arch}.${ext}"
     },
     "executableName": "session-browser",
     "nsis": {
@@ -49,5 +69,8 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

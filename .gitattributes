@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+private-session-browser-0.12.0/tests export-ignore

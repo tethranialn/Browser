@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { encryptBackupEnvelope, decryptBackupEnvelope, BACKUP_MAGIC } = require("./src/backup-crypto");
+const { encryptBackupEnvelope, decryptBackupEnvelope, BACKUP_MAGIC } = require("../src/backup-crypto");
 
 test("backup envelope round-trips encrypted payloads", async () => {
   const plain = Buffer.from(JSON.stringify({ groups: [{ id: "group_a" }], cookieFile: "Network/Cookies" }));

@@ -4,7 +4,7 @@ const {
   parseWebUrl,
   normalizePermissionRules,
   importedAccountCredentials
-} = require("./src/security");
+} = require("../src/security");
 
 test("only HTTP(S) URLs without embedded credentials are accepted", () => {
   assert.equal(parseWebUrl("https://example.com/path").href, "https://example.com/path");

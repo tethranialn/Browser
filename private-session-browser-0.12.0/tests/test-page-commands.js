@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { resolveBrowserShortcut: r } = require("./src/shortcuts");
+const { resolveBrowserShortcut: r } = require("../src/shortcuts");
 
 test("page commands work in any layout and in text fields", () => {
   assert.equal(r({ control: true, code: "KeyF", key: "а" }, true), "find");

@@ -1,4 +1,4 @@
-const { clipboard,
+const { net, clipboard,
   app,
   BrowserWindow,
   WebContentsView,
@@ -11,7 +11,11 @@ const { clipboard,
 } = require("electron");
 const { describeDownload } = require("./downloads");
 const { createLibrary } = require("./library");
-const { listRules, removeRule } = require("./site-rules");
+const { createExtensionStore } = require("./extensions");
+const { collectCookies, applyCookies } = require("./cookie-transfer");
+const { isNewer } = require("./updates");
+const { keepSessionCookies } = require("./session-cookies");
+
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -47,6 +51,8 @@ const DEFAULT_SETTINGS = {
   theme: "dark", zoom: 1, language: "ru", uiColor: "#8999f7",
   autoSuspendEnabled: false, autoSuspendMinutes: 30,
   panelPosition: "top", hidePanelOnStartup: false,
+  design: "brave", showBookmarksBar: true,
+  showClock: true, showClockSeconds: false, keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
   openStartPageOnStartup: true, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
 };
@@ -193,8 +199,13 @@ function searchEngineHome(engine) {
 }
 
 function safeStateForRenderer() {
+  const copy = JSON.parse(JSON.stringify(state));
+  for (const group of copy.groups || []) for (const tab of group.tabs) {
+    const view = views.get(tab.id);
+    tab.audible = Boolean(view && getLiveWebContents(view)?.isCurrentlyAudible());
+  }
   return {
-    ...JSON.parse(JSON.stringify(state)),
+    ...copy,
     settings: normalizeSettings(state.settings),
     accounts: accounts.map(({ id, email, createdAt, color, hasPassword, encryptedPassword }) => ({ id, email, createdAt, color: normalizeColor(color, "#64748b"), hasPassword: hasPassword !== false && Boolean(encryptedPassword) }))
   };
@@ -642,8 +653,13 @@ function installContextMenu(targetWebContents, tabId, ownerView) {
     }
     if (params.mediaType === "image" && /^(https?|data|blob):/i.test(params.srcURL || "")) {
       template.push({ type: "separator" },
+        ...(found?.group.type === "normal-browser" && /^https?:/i.test(params.srcURL) ? [{ label: english ? "open image in new tab" : "открыть изображение в новой вкладке",
+          click: () => mainWindow?.webContents.send("browser:command", { openUrl: params.srcURL, groupId: found.group.id }) }] : []),
         { label: english ? "save image" : "сохранить изображение", click: () => targetWebContents.downloadURL(params.srcURL) },
         { label: english ? "copy image" : "копировать изображение", click: () => targetWebContents.copyImageAt(params.x, params.y) });
+    }
+    if (params.misspelledWord) {
+      template.unshift(...params.dictionarySuggestions.slice(0, 5).map(word => ({ label: word, click: () => targetWebContents.replaceMisspelling(word) })), { type: "separator" });
     }
     template.push({ type: "separator" }, { label: english ? "print" : "печать", click: () => targetWebContents.print() });
     template.push({ type: "separator" },
@@ -653,6 +669,13 @@ function installContextMenu(targetWebContents, tabId, ownerView) {
   });
 }
 
+
+// Group default, used when the site has no rule of its own.
+function groupRule(sessionKey, permission) {
+  const group = state.groups.find(item => sessionKey === `psb_${item.id}` || item.tabs.some(tab => sessionKey.endsWith(tab.id)));
+  const name = permission === "geolocation-approximate" ? "geolocation" : permission;
+  return group?.permissionDefaults?.[name] || state.settings?.permissionDefaults?.[name] || "ask";
+}
 
 const SUPPORTED_SITE_PERMISSIONS = [
   "media-audio", "media-video", "display-capture", "geolocation", "geolocation-approximate", "notifications",
@@ -701,6 +724,7 @@ function configurePermissionHandlers(ses, sessionKey, isEphemeral) {
   if (permissionConfiguredSessions.has(ses)) return;
   permissionConfiguredSessions.add(ses);
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin, details = {}) => {
+    if (permission === "clipboard-sanitized-write") return true;
     if (!ELECTRON_PERMISSION_TYPES.has(permission)) return false;
     let origin = "";
     try { origin = new URL(requestingOrigin || details.securityOrigin || details.requestingUrl || webContents?.getURL() || "").origin; }
@@ -708,12 +732,13 @@ function configurePermissionHandlers(ses, sessionKey, isEphemeral) {
     if (!/^https?:\/\//i.test(origin)) return false;
     const keys = permissionKeysForRequest(permission, details);
     const rules = keys.map(key => isEphemeral
-      ? (ephemeralPermissionRules.get(`${sessionKey}|${origin}|${key}`) || "ask")
-      : (state.permissions?.[sessionKey]?.[origin]?.[key] || "ask"));
+      ? (ephemeralPermissionRules.get(`${sessionKey}|${origin}|${key}`) || groupRule(sessionKey, key))
+      : (state.permissions?.[sessionKey]?.[origin]?.[key] || groupRule(sessionKey, key)));
     // An explicit deny wins. Ask remains false here so Chromium proceeds to the request handler.
     return rules.length > 0 && rules.every(rule => rule === "allow");
   });
   ses.setPermissionRequestHandler(async (webContents, permission, callback, details = {}) => {
+    if (permission === "clipboard-sanitized-write") return callback(true);
     let completed = false;
     const finish = allowed => {
       if (completed) return;
@@ -731,8 +756,8 @@ function configurePermissionHandlers(ses, sessionKey, isEphemeral) {
       const key = sessionKey;
       const permissionKeys = permissionKeysForRequest(permission, details);
       const existingRules = permissionKeys.map(permissionKey => isEphemeral
-        ? (ephemeralPermissionRules.get(`${key}|${origin}|${permissionKey}`) || "ask")
-        : (state.permissions?.[key]?.[origin]?.[permissionKey] || "ask"));
+        ? (ephemeralPermissionRules.get(`${key}|${origin}|${permissionKey}`) || groupRule(key, permissionKey))
+        : (state.permissions?.[key]?.[origin]?.[permissionKey] || groupRule(key, permissionKey)));
       if (existingRules.some(rule => rule === "deny")) return finish(false);
       if (existingRules.length && existingRules.every(rule => rule === "allow")) return finish(true);
       if (!mainWindow || mainWindow.isDestroyed()) return finish(false);
@@ -827,6 +852,9 @@ function createView(tab) {
     event.preventDefault();
     handleShortcut(tab.id, shortcut);
   });
+  view.webContents.on("zoom-changed", (_event, direction) => setPageZoom(view.webContents, direction));
+  view.webContents.setAudioMuted(tab.muted === true);
+  view.webContents.on("audio-state-changed", () => emitStateSoon());
   view.webContents.on("found-in-page", (_event, result) => {
     if (tab.id !== state.activeTabId) return;
     mainWindow?.webContents.send("page:found", { active: result.activeMatchOrdinal, total: result.matches });
@@ -851,7 +879,7 @@ function createView(tab) {
     emitTabStatus(tab.id, { currentUrl: url });
   });
   view.webContents.on("did-finish-load", () => {
-    if (!tab.anonymous) getLibrary().visit(view.webContents.getURL(), view.webContents.getTitle());
+    if (!tab.anonymous) getLibrary().visit(view.webContents.getURL(), view.webContents.getTitle(), pageContext(tab.id));
   });
   view.webContents.on("did-start-loading", () => {
     emitTabStatus(tab.id, { loading: true });
@@ -891,25 +919,60 @@ function getLiveWebContents(view) {
   try { return contents.isDestroyed() ? null : contents; } catch { return null; }
 }
 
+let splitTabId = null;
+
+// Puts the second tab into the right half and returns the area left for the active one.
+function layoutSplit(bounds, activeView) {
+  const other = views.get(splitTabId);
+  if (!getLiveWebContents(other)) return bounds;
+  const attached = mainWindow.contentView.children.includes(other);
+  if (!bounds || other === activeView) {
+    if (attached && other !== activeView) mainWindow.contentView.removeChildView(other);
+    return bounds;
+  }
+  if (!attached) mainWindow.contentView.addChildView(other);
+  const half = Math.floor(bounds.width / 2);
+  other.setBounds({ ...bounds, x: bounds.x + half + 2, width: Math.max(0, bounds.width - half - 2) });
+  return { ...bounds, width: half - 2 };
+}
+
+async function toggleSplit(tabId) {
+  const other = views.get(splitTabId);
+  const current = state.activeTabId;
+  if (splitTabId) {
+    if (other && splitTabId !== current && mainWindow.contentView.children.includes(other)) mainWindow.contentView.removeChildView(other);
+    splitTabId = null;
+  } else if (tabId !== current) {
+    await activateTab(tabId);
+    splitTabId = tabId;
+    await activateTab(current);
+  }
+  updateActiveViewBounds();
+  emitState();
+}
+
 function updateActiveViewBounds(panelWidthOverride = null) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const view = state.activeTabId ? views.get(state.activeTabId) : null;
-  if (appPageVisible || !getLiveWebContents(view)) return;
+  if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
 
   // WebContentsView is a native child view and always paints above DOM.
   // Therefore its rectangle must be calculated in the main process in DIP,
   // not copied from renderer DOM coordinates (which can diverge under DPI scaling).
   const [width, height] = mainWindow.getContentSize();
   if (appPageVisible) return;
-  const position = state.settings?.panelPosition || "top";
+  const brave = state.settings?.design !== "classic";
+  const position = brave ? "top" : state.settings?.panelPosition || "top";
   const panelWidth = Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
   const compactTop = 43;
-  const topChrome = position === "top" ? 130 : compactTop;
+  // Must match --chrome-h in styles.css.
+  const topChrome = brave ? (state.settings?.showBookmarksBar === false ? 84 : 118) : position === "top" ? 130 : compactTop;
   let bounds;
   if (position === "left") bounds = { x: panelWidth, y: compactTop, width: width - panelWidth, height: height - compactTop };
   else if (position === "right") bounds = { x: 0, y: compactTop, width: width - panelWidth, height: height - compactTop };
   else if (position === "bottom") bounds = { x: 0, y: compactTop, width, height: height - compactTop - 76 };
   else bounds = { x: 0, y: topChrome, width, height: height - topChrome };
+  bounds = layoutSplit(bounds, view);
   view.setBounds({ x: Math.max(0, bounds.x), y: Math.max(0, bounds.y), width: Math.max(0, bounds.width), height: Math.max(0, bounds.height) });
 }
 
@@ -931,7 +994,7 @@ async function activateTab(tabId) {
 
   for (const [id, otherView] of views) {
     const otherContents = getLiveWebContents(otherView);
-    if (id !== tabId && otherContents && mainWindow.contentView.children.includes(otherView)) {
+    if (id !== tabId && id !== splitTabId && otherContents && mainWindow.contentView.children.includes(otherView)) {
       mainWindow.contentView.removeChildView(otherView);
     }
   }
@@ -1065,11 +1128,7 @@ function handlePageCommand(tabId, command) {
   if (!contents) return true;
   if (command === "print") contents.print();
   else if (command === "reload") contents.reload();
-  else if (command === "zoom-reset") contents.setZoomLevel(0);
-  else {
-    const level = contents.getZoomLevel() + (command === "zoom-in" ? 0.5 : -0.5);
-    contents.setZoomLevel(Math.max(-3, Math.min(5, level)));
-  }
+  else if (command.startsWith("zoom-")) setPageZoom(contents, command.slice(5));
   return true;
 }
 
@@ -1553,6 +1612,10 @@ ipcMain.handle("group:update-settings", (event, payload) => {
   if (Object.prototype.hasOwnProperty.call(payload, "confirmTabDeletion")) {
     group.confirmTabDeletion = payload.confirmTabDeletion !== false;
   }
+  if (payload.permissionDefaults) {
+    group.permissionDefaults = Object.fromEntries(Object.entries(payload.permissionDefaults)
+      .filter(([name, value]) => SUPPORTED_SITE_PERMISSIONS.includes(name) && ["allow", "deny"].includes(value)));
+  }
   saveState();
   emitState();
   return safeStateForRenderer();
@@ -1683,7 +1746,7 @@ ipcMain.handle("tab:delete", async (event, { tabId }) => {
     clearEphemeralPermissionRules(tabId);
     await clearPartitionByName(`psb_anon_${tabId}`, false);
   } else if (found.group.type === "normal-browser") {
-    if (!found.group.tabs.some(tab => tab.id !== tabId && !tab.anonymous)) await clearPartitionByName(getGroupPartitionName(found.group), true);
+    // The session is shared by the whole group: closing a tab must not sign the user out.
   } else {
     await deletePersistentPartition(tabId);
   }
@@ -3049,7 +3112,11 @@ function updateDownloadProgress() {
   mainWindow?.setProgressBar(active.length ? (total ? received / total : 2) : -1);
 }
 
+let extensionStore = null;
+const getExtensions = () => extensionStore || (extensionStore = createExtensionStore(path.join(app.getPath("userData"), "extensions.json")));
+
 app.on("session-created", created => {
+  if (app.isReady() && created !== session.defaultSession) getExtensions().loadInto(created);
   created.on("will-download", (_event, item) => {
     const entry = { item, name: item.getFilename(), received: 0, total: item.getTotalBytes(), state: "progressing", paused: false };
     downloads.unshift(entry);
@@ -3100,12 +3167,40 @@ let library = null;
 const getLibrary = () => library || (library = createLibrary(path.join(app.getPath("userData"), "library.json")));
 app.on("will-quit", () => library?.flush());
 
+function pageContext(tabId) {
+  const found = findTab(tabId);
+  if (!found || found.tab.anonymous) return null;
+  return { groupId: found.group.id, tabId, accountId: found.tab.accountId || null, profile: getPartition(tabId) };
+}
+
+// Reopen a saved page in the group and account it was saved from.
+function openSavedPage(entry, fallbackGroup) {
+  const group = entry.groupId ? findGroup(entry.groupId) : fallbackGroup;
+  if (!group) {
+    showInternalDialog({ title: "Группа удалена", message: entry.url, buttons: [{ label: "OK", value: null, primary: true }] });
+    return;
+  }
+  const isolated = group.type !== "normal-browser";
+  const tab = isolated && (group.tabs.find(item => item.id === entry.tabId)
+    || (entry.accountId && group.tabs.find(item => !item.anonymous && item.accountId === entry.accountId)));
+  mainWindow?.webContents.send("browser:command", {
+    openUrl: entry.url, groupId: group.id, tabId: tab ? tab.id : null, accountId: entry.accountId
+  });
+}
+
+function savedPageLabel(entry) {
+  const found = entry.tabId ? findTab(entry.tabId) : null;
+  const group = found?.group || (entry.groupId ? findGroup(entry.groupId) : null);
+  const place = [group?.name || group?.domain, group?.type === "normal-browser" ? "" : found?.tab.name].filter(Boolean).join(" / ");
+  return `${entry.title.slice(0, 60)}${place ? `  —  ${place}` : ""}`.replace(/&/g, "&&");
+}
+
 function showLibraryMenu(kind) {
   const english = state.settings?.language === "en";
   const group = state.groups.find(item => item.type === "normal-browser") || findGroup(state.activeGroupId);
   const items = (kind === "history" ? getLibrary().history.slice(0, 30) : getLibrary().bookmarks.slice(0, 50)).map(entry => ({
-    label: entry.title.slice(0, 70).replace(/&/g, "&&"),
-    click: () => mainWindow?.webContents.send("browser:command", { openUrl: entry.url, groupId: group?.id })
+    label: savedPageLabel(entry),
+    click: () => openSavedPage(entry, group)
   }));
   if (!items.length) items.push({ label: english ? "Empty" : "Пока пусто", enabled: false });
   if (kind === "history") items.push({ type: "separator" }, { label: english ? "Clear history" : "Очистить историю", click: () => getLibrary().clearHistory() });
@@ -3115,30 +3210,177 @@ function showLibraryMenu(kind) {
 
 function toggleActiveBookmark() {
   const contents = getLiveWebContents(views.get(state.activeTabId));
-  if (contents) getLibrary().toggle(contents.getURL(), contents.getTitle());
+  if (contents) {
+    const context = pageContext(state.activeTabId);
+    if (context) getLibrary().toggle(contents.getURL(), contents.getTitle(), context);
+  }
 }
 
-function showPermissionsMenu() {
-  const english = state.settings?.language === "en";
-  const tabNames = new Map(state.groups.flatMap(group => group.tabs.map(tab => [permissionSessionKey(tab.id), `${group.name || group.domain} / ${tab.name}`])));
-  const reset = rules => { for (const rule of rules) removeRule(state.permissions, rule); saveState(); };
-  const rules = listRules(state.permissions);
-  const items = rules.map(rule => ({
-    label: `${rule.origin} — ${rule.name}: ${rule.value}`.replace(/&/g, "&&"),
-    submenu: [
-      { label: tabNames.get(rule.key) || rule.key, enabled: false },
-      { label: english ? "Reset (ask again)" : "Сбросить (спрашивать снова)", click: () => reset([rule]) }
-    ]
-  }));
-  if (items.length) items.push({ type: "separator" }, { label: english ? "Reset all" : "Сбросить все", click: () => reset(rules) });
-  else items.push({ label: english ? "No saved permissions" : "Сохранённых разрешений нет", enabled: false });
-  Menu.buildFromTemplate(items).popup({ window: mainWindow });
-}
+const bookmarkRows = () => getLibrary().bookmarks.map(entry => ({ url: entry.url, profile: entry.profile, label: savedPageLabel(entry).replace(/&&/g, "&") }));
+const findBookmark = key => getLibrary().bookmarks.find(item => item.url === key?.url && item.profile === key?.profile);
 
-ipcMain.handle("permissions:menu", event => {
+ipcMain.handle("bookmarks:list", event => { assertTrustedSender(event); return bookmarkRows(); });
+ipcMain.handle("bookmarks:toggle", event => { assertTrustedSender(event); toggleActiveBookmark(); return bookmarkRows(); });
+ipcMain.handle("bookmarks:move", (event, { from, to }) => { assertTrustedSender(event); getLibrary().move(from, to); return bookmarkRows(); });
+ipcMain.handle("bookmarks:open", (event, key) => {
   assertTrustedSender(event);
-  showPermissionsMenu();
+  const entry = findBookmark(key);
+  if (entry) openSavedPage(entry, state.groups.find(item => item.type === "normal-browser") || findGroup(state.activeGroupId));
 });
+ipcMain.handle("bookmarks:context", (event, key) => {
+  assertTrustedSender(event);
+  return new Promise(resolve => {
+    Menu.buildFromTemplate([{
+      label: state.settings?.language === "en" ? "Delete bookmark" : "Удалить закладку",
+      click: () => getLibrary().remove(key?.url, key?.profile)
+    }]).popup({ window: mainWindow, callback: () => setImmediate(() => resolve(bookmarkRows())) });
+  });
+});
+
+function setPageZoom(contents, direction) {
+  const factor = direction === "reset" ? state.settings.zoom
+    : Math.min(3, Math.max(0.5, Math.round((contents.getZoomFactor() + (direction === "in" ? 0.1 : -0.1)) * 10) / 10));
+  contents.setZoomFactor(factor);
+  mainWindow?.webContents.send("page:zoom", Math.round(factor * 100));
+}
+
+ipcMain.handle("page:zoom", (event, direction) => {
+  assertTrustedSender(event);
+  const contents = getLiveWebContents(views.get(state.activeTabId));
+  if (!contents) return 100;
+  if (direction === "menu") {
+    Menu.buildFromTemplate([["Увеличить", "in"], ["Уменьшить", "out"], ["Сбросить", "reset"]]
+      .map(([label, step]) => ({ label, click: () => setPageZoom(contents, step) }))).popup({ window: mainWindow });
+  }
+  return Math.round(contents.getZoomFactor() * 100);
+});
+
+function toggleTabFlag(tabId, flag) {
+  const found = findTab(tabId);
+  if (!found) return;
+  const { group, tab } = found;
+  tab[flag] = !tab[flag];
+  if (flag === "muted") {
+    const view = views.get(tabId);
+    if (view) getLiveWebContents(view)?.setAudioMuted(tab.muted);
+  } else {
+    group.tabs.splice(group.tabs.indexOf(tab), 1);
+    group.tabs.splice(group.tabs.filter(item => item.pinned).length, 0, tab);
+  }
+  saveState();
+  emitState();
+}
+
+ipcMain.handle("tab:toggle-muted", (event, tabId) => { assertTrustedSender(event); toggleTabFlag(tabId, "muted"); });
+ipcMain.handle("tab:flags-menu", (event, tabId) => {
+  assertTrustedSender(event);
+  const tab = findTab(tabId)?.tab;
+  if (!tab) return;
+  Menu.buildFromTemplate([
+    { label: tab.pinned ? "Открепить вкладку" : "Закрепить вкладку", click: () => toggleTabFlag(tabId, "pinned") },
+    { label: tab.muted ? "Включить звук" : "Выключить звук", click: () => toggleTabFlag(tabId, "muted") },
+    { label: splitTabId ? "Убрать разделение экрана" : "Показать рядом с текущей", enabled: Boolean(splitTabId) || tabId !== state.activeTabId,
+      click: () => toggleSplit(tabId).catch(error => console.error(error)) }
+  ]).popup({ window: mainWindow });
+});
+
+ipcMain.handle("app:check-updates", async event => {
+  assertTrustedSender(event);
+  const show = (message, buttons = [{ label: "OK", value: null, primary: true }]) => showInternalDialog({ title: "Обновления", message, buttons });
+  try {
+    const response = await net.fetch("https://api.github.com/repos/tethranialn/Browser/releases/latest", { signal: AbortSignal.timeout(10000) });
+    if (response.status === 404) return void await show("Опубликованных релизов пока нет.");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const release = await response.json();
+    if (!isNewer(release.tag_name, app.getVersion())) return void await show(`Установлена последняя версия (${app.getVersion()}).`);
+    const answer = await show(`Доступна версия ${release.tag_name}. Установлена ${app.getVersion()}.`,
+      [{ label: "Позже", value: null }, { label: canSelfUpdate() ? "Обновить" : "Открыть страницу загрузки", value: "open", primary: true }]);
+    if (answer && canSelfUpdate()) await installUpdate();
+    else if (answer) await shell.openExternal("https://github.com/tethranialn/Browser/releases/latest");
+  } catch (error) {
+    await show(`Не удалось проверить обновления: ${error.message}`);
+  }
+});
+
+const notify = (title, message) => showInternalDialog({ title, message, buttons: [{ label: "OK", value: null, primary: true }] });
+const persistentTabs = () => state.groups.flatMap(group => group.tabs).filter(tab => !tab.anonymous);
+
+async function askPassword(title, message) {
+  const result = await showInternalDialog({ title, message,
+    fields: [{ name: "password", label: "Пароль файла (минимум 8 символов)", type: "password", required: true }],
+    buttons: [{ label: "Отмена", value: null }, { label: "Продолжить", value: "ok", primary: true }] });
+  if (result?.password && result.password.length < 8) { await notify(title, "Пароль слишком короткий."); return null; }
+  return result?.password || null;
+}
+
+ipcMain.handle("signins:export", async event => {
+  assertTrustedSender(event);
+  const password = await askPassword("Перенос входа на сайты", "Файл даёт доступ к вашим аккаунтам. Храните его и пароль отдельно и удалите после переноса.");
+  if (!password) return;
+  const target = await dialog.showSaveDialog(mainWindow, { defaultPath: "sign-ins.psbc" });
+  if (target.canceled) return;
+  const profiles = {};
+  for (const tab of persistentTabs()) {
+    const name = getPartition(tab.id);
+    profiles[name] ||= await collectCookies(session.fromPartition(name));
+  }
+  fs.writeFileSync(target.filePath, await encryptBackupEnvelope(Buffer.from(JSON.stringify({ type: "signins", profiles })), password));
+  await notify("Готово", "На другом компьютере сначала восстановите вкладки из резервной копии, затем импортируйте этот файл.");
+});
+
+ipcMain.handle("signins:import", async event => {
+  assertTrustedSender(event);
+  const source = await dialog.showOpenDialog(mainWindow, { properties: ["openFile"], filters: [{ name: "Sign-ins", extensions: ["psbc"] }] });
+  if (source.canceled) return;
+  const password = await askPassword("Импорт входа на сайты", "Введите пароль файла.");
+  if (!password) return;
+  try {
+    const data = JSON.parse((await decryptBackupEnvelope(fs.readFileSync(source.filePaths[0]), password, { maxOutputLength: 50 * 1024 * 1024 })).toString("utf8"));
+    if (data.type !== "signins") throw new Error("Это не файл переноса входа.");
+    const known = new Set(persistentTabs().map(tab => getPartition(tab.id)));
+    let restored = 0, skipped = 0;
+    for (const [name, cookies] of Object.entries(data.profiles || {})) {
+      if (known.has(name)) restored += await applyCookies(session.fromPartition(name), cookies);
+      else skipped += 1;
+    }
+    await notify("Готово", `Восстановлено cookies: ${restored}. Пропущено профилей без вкладки: ${skipped}.`);
+  } catch (error) {
+    await notify("Не удалось импортировать", error.message);
+  }
+});
+
+ipcMain.handle("extensions:add", async event => {
+  assertTrustedSender(event);
+  const choice = await dialog.showOpenDialog(mainWindow, { title: "Папка распакованного расширения", properties: ["openDirectory"] });
+  if (choice.canceled) return;
+  try {
+    getExtensions().add(choice.filePaths[0]);
+    await notify("Расширение добавлено", "Перезапустите браузер. Устанавливайте только расширения, которым доверяете: они видят страницы и вход на сайты.");
+  } catch (error) {
+    await notify("Не удалось добавить", `В папке нет подходящего manifest.json: ${error.message}`);
+  }
+});
+
+ipcMain.handle("extensions:clear", async event => {
+  assertTrustedSender(event);
+  const count = getExtensions().list().length;
+  getExtensions().clear();
+  await notify("Расширения", `Отключено: ${count}. Изменение вступит в силу после перезапуска.`);
+});
+
+// Only the NSIS installer and the AppImage can replace themselves.
+const canSelfUpdate = () => app.isPackaged && ((process.platform === "win32" && !process.env.PORTABLE_EXECUTABLE_DIR) || Boolean(process.env.APPIMAGE));
+
+async function installUpdate() {
+  const { autoUpdater } = require("electron-updater");
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  await autoUpdater.checkForUpdates();
+  await autoUpdater.downloadUpdate();
+  const restart = await showInternalDialog({ title: "Обновление загружено", message: "Оно установится при закрытии браузера.",
+    buttons: [{ label: "Позже", value: null }, { label: "Закрыть и установить", value: "quit", primary: true }] });
+  if (restart) app.quit();
+}
 
 ipcMain.handle("library:menu", (event, kind) => {
   assertTrustedSender(event);
@@ -3242,6 +3484,7 @@ app.on("before-quit", event => {
       await tabSession.clearStorageData();
       await tabSession.clearCache();
     } else {
+      if (state.settings?.keepSignedIn !== false) await keepSessionCookies(tabSession);
       await tabSession.cookies.flushStore();
       await tabSession.flushStorageData();
     }

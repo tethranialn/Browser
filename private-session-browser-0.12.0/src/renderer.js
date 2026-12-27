@@ -45,7 +45,7 @@ const en = {
   "tetrania — канал с творчеством": "tetrania — creative channel",
   "shitrania — личный telegram-канал, щитпост": "shitrania — personal telegram channel, shitposting",
   "создано с использованием искусственного интеллекта": "created with the help of artificial intelligence",
-  "версия 0.18.0": "version 0.18.0", "автор: tethranialn": "author: tethranialn",
+  "версия 0.25.0": "version 0.25.0", "автор: tethranialn": "author: tethranialn",
   "язык интерфейса": "interface language", "русский": "russian", "английский": "english",
   "переименовать группу": "rename group", "управление вкладками": "tab management", "закрыть все вкладки": "close all tabs",
   "удалить все вкладки": "delete all tabs", "удалить группу": "delete group", "основное": "general",
@@ -71,7 +71,7 @@ const en = {
   "будет очищен только кэш сайтов. cookies, авторизации, аккаунты и настройки останутся.": "only website cache will be cleared. cookies, sign-ins, accounts and settings will remain.",
   "будут удалены cookies, авторизации, local storage, indexeddb, кэш и другие данные сайтов во всех вкладках и группах. сами группы, вкладки, их названия и аккаунты в менеджере аккаунтов сохранятся. после очистки на сайтах потребуется войти заново.": "cookies, sign-ins, local storage, indexeddb, cache and other website data will be removed from all tabs and groups. groups, tabs, their names and saved accounts will remain. you will need to sign in again.",
   "произошла ошибка.": "an error occurred.", "импорт данных": "import data", "экспорт данных": "export data",
-  "{session::browser}\nверсия 0.18.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.18.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
+  "{session::browser}\nверсия 0.25.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.25.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
   "обычная группа изолирует каждую вкладку. режим «обычный браузер» использует один общий профиль chromium для всех вкладок этой группы.": "a standard group isolates each tab. the ‘regular browser’ mode uses one shared chromium profile for every tab in the group.",
   "начальный сайт": "initial website", "обычный браузер (общая сессия вкладок)": "regular browser (shared tab session)",
   "поисковая система обычного браузера": "regular browser search engine", "домашняя страница": "home page",
@@ -275,6 +275,20 @@ function render() {
       });
       actions.append(pause, settings, remove);
 
+      if (tab.audible || tab.muted) {
+        const sound = document.createElement("button");
+        sound.className = "tab-action";
+        sound.textContent = tab.muted ? "🔇" : "🔊";
+        sound.title = tab.muted ? "Включить звук" : "Выключить звук";
+        sound.addEventListener("click", event => { event.stopPropagation(); run(() => api.toggleMuted(tab.id)); });
+        actions.prepend(sound);
+      }
+      if (tab.pinned) name.textContent = `📌 ${name.textContent}`;
+      chip.addEventListener("contextmenu", event => {
+        event.preventDefault(); event.stopPropagation();
+        run(() => api.tabFlagsMenu(tab.id));
+      });
+
       chip.append(dot, text, actions);
       chip.addEventListener("click", () => run(() => api.activateTab({ tabId: tab.id })));
       chip.addEventListener("dragstart", event => {
@@ -300,6 +314,11 @@ function render() {
     Object.assign(els.address.dataset, { tabId: current?.id || "", shown: shownUrl });
   }
   els.reload.textContent = current?.loading ? "×" : "↻";
+  document.body.classList.toggle("page-loading", Boolean(current?.loading));
+  const lock = document.querySelector(".address-lock");
+  const insecure = shownUrl.startsWith("http://");
+  lock.textContent = shownUrl.startsWith("https://") ? "🔒" : insecure ? "⚠" : "●";
+  lock.title = shownUrl.startsWith("https://") ? "Соединение зашифровано (HTTPS)" : insecure ? "Соединение не защищено (HTTP)" : "";
   els.emptyState.style.display = current ? "none" : "flex";
   els.addTab.disabled = !group;
   els.addTab.title = group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
@@ -710,12 +729,18 @@ async function askConfirm(title, message, danger = false) {
   })) === true;
 }
 
+const GROUP_PERMISSIONS = [["media-video", "Камера"], ["media-audio", "Микрофон"], ["geolocation", "Местоположение"],
+  ["notifications", "Уведомления"], ["clipboard-read", "Чтение буфера обмена"]];
+
 async function groupMenu(group) {
   const result = await showDialog({
     title: `Настройки группы: ${group.name}`,
     hideGroups: true,
     fields: [
-      { name: "confirmTabDeletion", label: "Подтверждать удаление вкладок", type: "checkbox", value: group.confirmTabDeletion !== false }
+      { name: "confirmTabDeletion", label: "Подтверждать удаление вкладок", type: "checkbox", value: group.confirmTabDeletion !== false },
+      ...GROUP_PERMISSIONS.map(([name, label]) => ({ name: `perm_${name}`, label: `Разрешения группы · ${label}`, type: "select",
+        value: group.permissionDefaults?.[name] || "ask",
+        options: [{ value: "ask", label: "Как в настройках браузера" }, { value: "allow", label: "Разрешить" }, { value: "deny", label: "Запретить" }] }))
     ],
     buttons: [
       { label: "Сохранить настройки группы", value: "submit", primary: true },
@@ -732,6 +757,10 @@ async function groupMenu(group) {
   if (typeof values.confirmTabDeletion === "boolean" && values.confirmTabDeletion !== (group.confirmTabDeletion !== false)) {
     await api.updateGroupSettings({ groupId: group.id, confirmTabDeletion: values.confirmTabDeletion });
     group.confirmTabDeletion = values.confirmTabDeletion;
+  }
+  if (values[`perm_${GROUP_PERMISSIONS[0][0]}`]) {
+    const permissionDefaults = Object.fromEntries(GROUP_PERMISSIONS.map(([name]) => [name, values[`perm_${name}`]]));
+    await api.updateGroupSettings({ groupId: group.id, permissionDefaults });
   }
   if (!action) { showToast("Настройки группы сохранены."); return; }
   if (action === "rename") {
@@ -981,7 +1010,8 @@ let startTileOrder = [];
 let startPageClockTimer = null;
 
 function applyPanelLayout() {
-  const position = ["left", "right", "top", "bottom"].includes(state.settings?.panelPosition) ? state.settings.panelPosition : "top";
+  const position = state.settings?.design === "classic" && ["left", "right", "top", "bottom"].includes(state.settings?.panelPosition) ? state.settings.panelPosition : "top";
+  applyDesign();
   document.body.dataset.panelPosition = position;
   const requestedWidth = Number(state.settings?.panelWidth) || 210;
   const responsiveWidth = Math.min(requestedWidth, Math.max(170, Math.round(window.innerWidth * 0.34)));
@@ -1280,7 +1310,7 @@ async function openAllTabsOverview() {
       if (account?.email) details.push(account.email);
       if (tab.anonymous) details.push(english ? "Private" : "Анонимная");
       else if (!tab.isOpen) details.push(english ? "Suspended" : "Приостановлена");
-      const label = document.createElement("span"); label.className = "overview-tab-label"; label.textContent = titleText;
+      const label = document.createElement("span"); label.className = "overview-tab-label"; label.textContent = titleText; row.title = titleText;
       const meta = document.createElement("small"); meta.className = "overview-tab-meta"; meta.textContent = details.join(" · ");
       row.append(label); if (details.length) row.append(meta);
       row.title = `${group.name} · ${tab.currentUrl || tab.url || ""}`;
@@ -1542,6 +1572,19 @@ async function settingsManager() {
         { name: "autoSuspendMinutes", label: "Время бездействия (минуты)", type: "number", min: 1, max: 1440, value: current.autoSuspendMinutes || 30 },
         { name: "saveStartTilesPosition", label: "Сохранять расположение плиток рабочего стола", type: "checkbox", value: current.saveStartTilesPosition !== false }
       ] },
+      { title: "Разрешения по умолчанию для всего браузера", fields: GROUP_PERMISSIONS.map(([name, label]) => ({ name: `all_${name}`, label, type: "select",
+        value: current.permissionDefaults?.[name] || "ask",
+        options: [{ value: "ask", label: "Спрашивать" }, { value: "allow", label: "Разрешить" }, { value: "deny", label: "Запретить" }] })) },
+      { title: "Дизайн", fields: [
+        { name: "design", label: "Вид браузера", type: "select", value: current.design || "brave",
+          options: [{ value: "brave", label: "Новый (как в Brave)" }, { value: "classic", label: "Классический" }] },
+        { name: "showBookmarksBar", label: "Показывать панель групп и закладок", type: "checkbox", value: current.showBookmarksBar !== false }
+      ] },
+      { title: "Часы и вход на сайты", fields: [
+        { name: "showClock", label: "Показывать дату и время на панели", type: "checkbox", value: current.showClock !== false },
+        { name: "showClockSeconds", label: "Показывать секунды", type: "checkbox", value: Boolean(current.showClockSeconds) },
+        { name: "keepSignedIn", label: "Сохранять вход на сайты после перезапуска", type: "checkbox", value: current.keepSignedIn !== false }
+      ] },
       { title: "Аккаунты", layout: "vertical", buttons: [
         { label: "Открыть менеджер аккаунтов", value: "accounts", fullWidth: true }
       ] },
@@ -1556,6 +1599,11 @@ async function settingsManager() {
       ] },
       { title: "Дополнительно", layout: "vertical", buttons: [
         { label: "Очистить кэш", value: "clear-cache", fullWidth: true },
+        { label: "Проверить обновления", value: "check-updates", fullWidth: true },
+        { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
+        { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
+        { label: "Добавить расширение из папки", value: "extensions-add", fullWidth: true },
+        { label: "Отключить расширения", value: "extensions-clear", fullWidth: true },
         { label: "О браузере", value: "about", link: true }
       ] }
     ]
@@ -1564,6 +1612,7 @@ async function settingsManager() {
   if (result.theme) {
     state = await api.updateSettings({
       ...result,
+      permissionDefaults: Object.fromEntries(GROUP_PERMISSIONS.map(([name]) => [name, result[`all_${name}`] || "ask"])),
       zoom: Number(result.zoom) || 1,
       autoSuspendMinutes: Number(result.autoSuspendMinutes) || 30
     });
@@ -1573,6 +1622,9 @@ async function settingsManager() {
     return;
   }
   if (result.action === "about") return aboutDialog();
+  const [area, verb] = String(result.action).split("-");
+  if (area === "signins" || area === "extensions") return api[area](verb);
+  if (result.action === "check-updates") return api.checkUpdates();
   if (result.action === "accounts") return accountsManager();
   if (result.action === "permissions") return permissionsManager();
   if (result.action === "all-permissions") return allPermissionsManager();
@@ -1650,7 +1702,7 @@ async function aboutDialog() {
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.18.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
+    message: "{session::browser}\nВерсия 0.25.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
     sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
@@ -1682,7 +1734,9 @@ if (browserAreaElement && "ResizeObserver" in window) {
   startTileOrder = state.settings?.saveStartTilesPosition ? [...(state.settings?.startTileOrder || [])] : [];
   applyTheme();
   render();
-  if (state.settings?.openStartPageOnStartup !== false) openStartPage().catch(() => {});
+  if (state.settings?.design === "classic") {
+    if (state.settings?.openStartPageOnStartup !== false) openStartPage().catch(() => {});
+  } else run(openOrdinaryBrowser);
 })();
 
 const findUi = Object.fromEntries(["findBar", "findInput", "findCount", "findPrev", "findNext", "findClose"]
@@ -1713,7 +1767,14 @@ api.onFound(({ active, total }) => { findUi.findCount.textContent = `${active}/$
 api.onStateChanged(nextState => { if (nextState.activeTabId !== findTabId) closeFind(); });
 
 api.onCommand(command => {
-  if (command.openUrl) return run(() => api.createTab({ groupId: command.groupId, url: command.openUrl }));
+  if (command.openUrl) return run(async () => {
+    const { groupId, tabId, accountId, openUrl: url } = command;
+    if (!tabId) return api.createTab({ groupId, url, ...(accountId ? { accountId } : {}) });
+    await api.activateTab({ groupId, tabId });
+    // Switch to the existing tab; load the address only if the tab has moved elsewhere.
+    const tab = (await api.getState()).groups.find(item => item.id === groupId)?.tabs.find(item => item.id === tabId);
+    if (tab && (tab.currentUrl || tab.url) !== url) return api.navigate({ tabId, url });
+  });
   if (document.querySelector("[aria-modal=\"true\"]")) return;
   const group = state?.groups.find(item => item.id === state.activeGroupId);
   if (command === "tab-search") {
@@ -1733,13 +1794,90 @@ api.onCommand(command => {
 
 const clock = document.getElementById("clock");
 function updateClock() {
+  clock.hidden = state?.settings?.showClock === false;
   const locale = state?.settings?.language === "en" ? "en-GB" : "ru-RU";
-  clock.textContent = new Date().toLocaleString(locale, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  clock.textContent = new Date().toLocaleString(locale, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    ...(state?.settings?.showClockSeconds ? { second: "2-digit" } : {}) });
 }
 updateClock();
-setInterval(updateClock, 5000);
+setInterval(updateClock, 1000);
 document.getElementById("downloadsButton").addEventListener("click", () => run(() => api.showDownloads()));
-for (const kind of ["bookmarks", "history"]) {
+for (const kind of ["history"]) {
   document.getElementById(`${kind}Button`).addEventListener("click", () => run(() => api.showLibrary(kind)));
 }
-document.getElementById("permissionsButton").addEventListener("click", () => run(() => api.showPermissions()));
+
+
+const zoomButton = document.getElementById("zoomButton");
+const showZoom = percent => { zoomButton.textContent = percent === 100 ? "🔍" : `🔍${percent}%`; };
+api.onZoom(showZoom);
+api.onStateChanged(() => api.pageZoom("get").then(showZoom).catch(() => {}));
+zoomButton.addEventListener("click", () => run(() => api.pageZoom("menu")));
+
+async function openBookmarksPage() {
+  let rows = await api.bookmarks("list");
+  const page = els.appPage;
+  const element = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+  page.className = "app-page bookmarks-page";
+  const header = element("header", "app-page-header");
+  const back = element("button", "app-page-back", "←");
+  const toggle = element("button", "app-page-button", "Добавить или убрать текущую страницу");
+  const list = element("div", "app-page-content");
+  header.append(back, element("h1", "", "Закладки"), toggle);
+  let dragged = null;
+  const draw = () => {
+    list.replaceChildren(...rows.map((row, index) => {
+      const item = element("button", "app-page-button bookmark-row", row.label);
+      item.title = row.url; item.draggable = true;
+      item.addEventListener("click", () => { closeStartPage(); run(() => api.bookmarks("open", row)); });
+      item.addEventListener("contextmenu", async event => { event.preventDefault(); event.stopPropagation(); rows = await api.bookmarks("context", row); draw(); });
+      item.addEventListener("dragstart", () => { dragged = index; });
+      item.addEventListener("dragover", event => event.preventDefault());
+      item.addEventListener("drop", async event => { event.preventDefault(); rows = await api.bookmarks("move", { from: dragged, to: index }); draw(); });
+      return item;
+    }));
+    if (!rows.length) list.append(element("p", "", "Пока пусто"));
+  };
+  draw();
+  back.addEventListener("click", closeStartPage);
+  toggle.addEventListener("click", async () => { rows = await api.bookmarks("toggle"); draw(); });
+  page.replaceChildren(header, list); page.hidden = false;
+  document.body.classList.add("internal-page-open", "start-page-open");
+  if (!await api.setViewVisible(false).catch(() => false)) closeStartPage();
+}
+document.getElementById("bookmarksButton").addEventListener("click", () => run(openBookmarksPage));
+
+const barBookmarks = Object.assign(document.createElement("div"), { className: "bar-bookmarks" });
+document.querySelector(".group-row").append(barBookmarks);
+
+function applyDesign() {
+  const brave = state?.settings?.design !== "classic";
+  document.body.dataset.design = brave ? "brave" : "classic";
+  document.body.classList.toggle("no-bookmarks-bar", state?.settings?.showBookmarksBar === false);
+  const addGroup = document.getElementById("addGroup");
+  addGroup.title = brave ? "Новая группа сессий" : "Создать группу";
+}
+
+// A plain browser with one shared session is the starting point of the new design.
+async function openOrdinaryBrowser() {
+  let group = state.groups.find(item => item.type === "normal-browser");
+  if (!group) {
+    await api.createGroup({ normalBrowser: true, name: "Вкладки" });
+    state = await api.getState();
+    group = state.groups.find(item => item.type === "normal-browser");
+  }
+  if (!group) return;
+  if (!group.tabs.length) await api.createTab({ groupId: group.id });
+  else await api.activateTab({ groupId: group.id, tabId: (group.tabs.find(tab => tab.id === state.activeTabId) || group.tabs[0]).id });
+}
+
+async function drawBarBookmarks() {
+  const rows = await api.bookmarks("list");
+  barBookmarks.replaceChildren(...rows.slice(0, 12).map(row => {
+    const button = Object.assign(document.createElement("button"), { className: "bar-bookmark", textContent: row.label.split("  —  ")[0], title: row.url });
+    button.addEventListener("click", () => run(() => api.bookmarks("open", row)));
+    button.addEventListener("contextmenu", async event => { event.preventDefault(); await api.bookmarks("context", row); drawBarBookmarks(); });
+    return button;
+  }));
+}
+api.onStateChanged(() => drawBarBookmarks().catch(() => {}));
+drawBarBookmarks().catch(() => {});

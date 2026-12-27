@@ -2,15 +2,25 @@ const fs = require("node:fs");
 
 const isWeb = url => /^https?:\/\//i.test(url || "");
 
-function addVisit(history, url, title, limit = 500) {
+// The same address saved from another profile (group or account) is a separate entry.
+const samePage = (item, url, context) => item.url === url && item.profile === context?.profile;
+
+function addVisit(history, url, title, context, limit = 500) {
   if (!isWeb(url)) return history;
-  return [{ url, title: title || url }, ...history.filter(item => item.url !== url)].slice(0, limit);
+  return [{ url, title: title || url, ...context }, ...history.filter(item => !samePage(item, url, context))].slice(0, limit);
 }
 
-function toggleBookmark(bookmarks, url, title) {
+function toggleBookmark(bookmarks, url, title, context) {
   if (!isWeb(url)) return bookmarks;
-  if (bookmarks.some(item => item.url === url)) return bookmarks.filter(item => item.url !== url);
-  return [{ url, title: title || url }, ...bookmarks];
+  if (bookmarks.some(item => samePage(item, url, context))) return bookmarks.filter(item => !samePage(item, url, context));
+  return [{ url, title: title || url, ...context }, ...bookmarks];
+}
+
+function moveItem(list, from, to) {
+  if (![from, to].every(index => Number.isInteger(index) && index >= 0 && index < list.length)) return list;
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 
 function createLibrary(file) {
@@ -38,11 +48,13 @@ function createLibrary(file) {
   return {
     get history() { return data.history; },
     get bookmarks() { return data.bookmarks; },
-    visit(url, title) { data.history = addVisit(data.history, url, title); save(); },
-    toggle(url, title) { data.bookmarks = toggleBookmark(data.bookmarks, url, title); save(); },
+    visit(url, title, context) { data.history = addVisit(data.history, url, title, context); save(); },
+    toggle(url, title, context) { data.bookmarks = toggleBookmark(data.bookmarks, url, title, context); save(); },
+    remove(url, profile) { data.bookmarks = data.bookmarks.filter(item => !samePage(item, url, { profile })); save(); },
+    move(from, to) { data.bookmarks = moveItem(data.bookmarks, from, to); save(); },
     clearHistory() { data.history = []; save(); },
     flush
   };
 }
 
-module.exports = { addVisit, toggleBookmark, createLibrary };
+module.exports = { moveItem, addVisit, toggleBookmark, createLibrary };
