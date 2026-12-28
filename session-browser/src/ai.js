@@ -100,6 +100,7 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     return "Typed.";
   }
 
+  let offset = { x: 0, y: 0 };
   function layout(pageVisible) {
     const win = getWindow();
     if (!win || win.isDestroyed()) return;
@@ -113,7 +114,10 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     win.contentView.addChildView(view); // re-adding keeps it on top of the site
     const [width, height] = win.getContentSize();
     const top = pageTop() || 118, size = Math.min(wide ? 560 : 380, width - 40);
-    view.setBounds({ x: width - size - 8, y: top + 8, width: size, height: Math.max(200, height - top - 16) });
+    const tall = Math.max(200, height - top - (offset.x || offset.y ? 80 : 16));
+    offset.x = Math.min(0, Math.max(offset.x, 16 + size - width));
+    offset.y = Math.min(Math.max(0, height - top - tall - 16), Math.max(offset.y, 0));
+    view.setBounds({ x: width - size - 8 + offset.x, y: top + 8 + offset.y, width: size, height: tall });
   }
 
   const own = (channel, handler) => ipcMain.handle(channel, (event, data) => {
@@ -185,6 +189,7 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     }
   });
   own("ai:stop", stop);
+  own("ai:move", delta => { offset = { x: offset.x + (Number(delta?.x) || 0), y: offset.y + (Number(delta?.y) || 0) }; layout(true); });
   own("ai:wide", () => { wide = !wide; layout(true); });
   own("ai:answer", ok => { answer?.(Boolean(ok)); answer = null; });
   own("ai:reset", () => { stop(); history = []; chat = null; });

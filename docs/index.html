@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{session::browser} — несколько аккаунтов рядом</title>
+<meta name="description" content="Настольный браузер: несколько аккаунтов одного сайта рядом, каждый в своей сессии.">
+<style>
+:root { color-scheme: light dark; --bg: #f4f6fa; --card: #fff; --text: #161a22; --muted: #5b6372; --accent: #4a5bd4; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f1116; --card: #171a20; --text: #edf0f5; --muted: #929baa; --accent: #8a99ff; } }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 system-ui, sans-serif; }
+main { max-width: 760px; margin: auto; padding: 56px 20px; }
+h1 { font: 700 clamp(24px, 7vw, 52px)/1.1 ui-monospace, Consolas, monospace; margin: 0 0 16px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+.button { display: inline-block; padding: 12px 22px; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
+section { background: var(--card); border-radius: 14px; padding: 4px 22px; margin-top: 24px; }
+small, footer { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<h1>{session::browser}</h1>
+<p>Несколько аккаунтов одного сайта рядом, каждый в своей сессии. И интерфейс, который можно настроить под себя.</p>
+<p><a class="button" href="https://github.com/tethranialn/Browser/releases/latest">Скачать</a><br><small>Основная платформа — Windows 10/11. Сборки для других систем экспериментальные.</small></p>
+<section>
+<h2>Что умеет</h2>
+<ul>
+<li>Группы с отдельным входом в каждой вкладке.</li>
+<li>Свои цвета, шрифт, обои и отключаемые элементы.</li>
+<li>Боковая панель, мини-плеер, загрузки, виджеты.</li>
+<li>ИИ-помощник с вашим ключом, по желанию.</li>
+</ul>
+</section>
+<section>
+<h2>Предупреждение Windows</h2>
+<p>Сборки пока не подписаны, поэтому SmartScreen может предупредить о неизвестном издателе. Скачивайте только со страницы релизов этого репозитория. Если доверяете проекту, нажмите «Подробнее» → «Выполнить в любом случае».</p>
+</section>
+<footer>
+<p><a href="https://github.com/tethranialn/Browser">Исходный код</a> · <a href="https://github.com/tethranialn/Browser/blob/HEAD/PRIVACY.md">Конфиденциальность</a> · <a href="https://github.com/tethranialn/Browser/blob/HEAD/LICENSE">Лицензия MIT</a></p>
+</footer>
+</main>
+</body>
+</html>

@@ -10,7 +10,7 @@ const { nativeImage, net, clipboard,
   shell, desktopCapturer, nativeTheme
 } = require("electron");
 const { describeDownload } = require("./downloads");
-const { createLibrary } = require("./library");
+const { createLibrary, parseBookmarkFile } = require("./library");
 const { createSidebar, HOOK: MEDIA_HOOK } = require("./sidebar");
 const { createExtensionStore } = require("./extensions");
 const { collectCookies, applyCookies } = require("./cookie-transfer");
@@ -55,9 +55,9 @@ const DEFAULT_SETTINGS = {
   design: "new", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
   showClock: true, showClockSeconds: false, showBattery: false, checkUpdatesOnStart: true,
   customColors: false, bgColor: "#111318", topBarColor: "#0f1116", panelColor: "#171a20", buttonColor: "#282e39", textColor: "#edf0f5", mutedColor: "#929baa", lineColor: "#303641", gradientFrom: "#1b1f3a", gradientTo: "#6b4fa0", hiddenWidgets: [],
-  uiFont: "", uiFontSize: 13, tabOutline: true, hiddenButtons: [], keepSignedIn: true,
+  uiFont: "", uiFontSize: 13, tabOutline: true, animations: true, hiddenButtons: [], keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
-  openStartPageOnStartup: true, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
+  openStartPageOnStartup: true, weatherCity: "", sidePanelWidth: 380, splitRatio: 0.5, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
 };
 let state = { groups: [], activeGroupId: null, activeTabId: null, settings: { ...DEFAULT_SETTINGS }, permissions: {} };
 let accounts = [];
@@ -125,7 +125,7 @@ function normalizeSettings(input = {}) {
     uiFontSize: Math.min(18, Math.max(11, Number(input.uiFontSize) || 13)),
     hiddenButtons: ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton", "accountsButton", "allTabsButton"].filter(id => input[`hide_${id}`] ?? input.hiddenButtons?.includes(id)),
     design: ["legacy", "classic"].includes(input.design) ? "legacy" : "new",
-    hiddenWidgets: ["note", "recent", "groups", "quote"].filter(id => input[`nowidget_${id}`] ?? input.hiddenWidgets?.includes(id)),
+    hiddenWidgets: ["calendar", "downloads", "note", "recent", "groups", "quote"].filter(id => input[`nowidget_${id}`] ?? input.hiddenWidgets?.includes(id)),
     uiColor, panelPosition: position, autoSuspendMinutes: minutes,
     autoSuspendEnabled: input.autoSuspendEnabled === true,
     hidePanelOnStartup: input.hidePanelOnStartup === true,
@@ -133,6 +133,9 @@ function normalizeSettings(input = {}) {
     startTiles: Array.isArray(input.startTiles) ? input.startTiles.filter(tile => tile && ["group", "tab"].includes(tile.type) && typeof tile.id === "string").map(tile => ({ type: tile.type, id: tile.id, x: Number.isFinite(tile.x) ? tile.x : null, y: Number.isFinite(tile.y) ? tile.y : null })) : [],
     startTileOrder: Array.isArray(input.startTileOrder) ? input.startTileOrder.filter(id => typeof id === "string") : [],
     openStartPageOnStartup: input.openStartPageOnStartup !== false,
+    weatherCity: String(input.weatherCity || "").trim().slice(0, 80),
+    sidePanelWidth: Math.min(1200, Math.max(260, Number(input.sidePanelWidth) || 380)),
+    splitRatio: Math.min(0.8, Math.max(0.2, Number(input.splitRatio) || 0.5)),
     panelWidth: Math.max(170, Math.min(360, Number(input.panelWidth) || 210)),
     groupNameMaxLength: Math.max(8, Math.min(60, Number(input.groupNameMaxLength) || 24)),
     tabNameMaxLength: Math.max(8, Math.min(60, Number(input.tabNameMaxLength) || 26))
@@ -148,10 +151,21 @@ const PALETTES = {
   plum: ["#1c1224", "#120b18", "#29193a", "#3d2755", "#f5ecff", "#b39cc8", "#4a3362"]
 };
 function withPalette(settings) {
+  if (settings.colorPreset === "reset") return { ...settings, customColors: false, colorPreset: "" };
   const palette = PALETTES[settings.colorPreset];
   if (!palette) return settings;
   const keys = ["bgColor", "topBarColor", "panelColor", "buttonColor", "textColor", "mutedColor", "lineColor"];
   return { ...settings, ...Object.fromEntries(keys.map((key, i) => [key, palette[i]])), customColors: true, colorPreset: "" };
+}
+
+function describeLoadError(code, description) {
+  const reason = code === -106 ? "Нет подключения к интернету."
+    : code === -105 || code === -137 ? "Адрес сайта не найден. Проверьте, нет ли в нём опечатки."
+    : code === -102 ? "Сайт отклонил подключение."
+    : code === -7 || code === -118 ? "Сайт слишком долго не отвечает."
+    : code <= -200 && code > -220 ? "Проблема с сертификатом: соединение небезопасно. Не вводите на этом сайте пароли и платёжные данные."
+    : "Не удалось загрузить страницу.";
+  return `${reason} (${code}: ${description})`;
 }
 
 function normalizeColor(value, fallback = "#64748b") {
@@ -640,6 +654,8 @@ function emitStateSoon() {
   }, 60);
 }
 
+const tabIcons = new Map();
+const pruneTabIcons = () => { for (const id of tabIcons.keys()) if (!findTab(id)) tabIcons.delete(id); };
 function emitTabStatus(tabId, patch) {
   const found = findTab(tabId);
   if (!found) return;
@@ -1015,12 +1031,26 @@ function createView(tab) {
     if (current && updateAutomaticTabTitle(current.tab, current.group.type, title)) saveState();
     emitTabStatus(tab.id, { pageTitle: title });
   });
+  view.webContents.on("page-favicon-updated", async (_event, icons) => {
+    const url = icons.find(item => /^https?:/i.test(item));
+    if (!url) return;
+    try {
+      const response = await view.webContents.session.fetch(url, { signal: AbortSignal.timeout(4000) });
+      const type = response.headers.get("content-type") || "";
+      const data = Buffer.from(await response.arrayBuffer());
+      if (!response.ok || !type.startsWith("image/") || data.length > 200000) return;
+      pruneTabIcons();
+      tabIcons.set(tab.id, `data:${type};base64,${data.toString("base64")}`);
+      emitStateSoon();
+    } catch { /* the lock sign stays without an icon */ }
+  });
+  view.webContents.on("did-start-navigation", details => { if (details.isMainFrame && !details.isSameDocument) tabIcons.delete(tab.id); });
   view.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return;
     if (views.get(tab.id) !== view || !getLiveWebContents(view) || !findTab(tab.id)) return;
     emitTabStatus(tab.id, {
       loading: false,
-      lastError: `Не удалось загрузить страницу (${errorCode}): ${errorDescription}`,
+      lastError: describeLoadError(errorCode, errorDescription),
       currentUrl: validatedURL || tab.currentUrl
     });
   });
@@ -1054,9 +1084,11 @@ function layoutSplit(bounds, activeView) {
     return bounds;
   }
   if (!attached) mainWindow.contentView.addChildView(other);
-  const half = Math.floor(bounds.width / 2);
-  other.setBounds({ ...bounds, x: bounds.x + half + 2, width: Math.max(0, bounds.width - half - 2) });
-  return { ...bounds, width: half - 2 };
+  const half = Math.floor(bounds.width * (state.settings?.splitRatio || 0.5));
+  splitArea = bounds;
+  resizeHandles.push({ kind: "split", x: bounds.x + half - 3, y: bounds.y, height: bounds.height });
+  other.setBounds({ ...bounds, x: bounds.x + half + 3, width: Math.max(0, bounds.width - half - 3) });
+  return { ...bounds, width: half - 3 };
 }
 
 async function toggleSplit(tabId) {
@@ -1084,6 +1116,15 @@ function updateActiveViewBounds(panelWidthOverride = null) {
 const sidebar = createSidebar({ getWindow: () => mainWindow });
 let playerShown = false;
 const STRIP = 48, SIDE_PANEL = 380;
+let resizeHandles = [], splitArea = null;
+const sendHandles = () => mainWindow.webContents.send("layout:handles", resizeHandles);
+ipcMain.handle("layout:resize", (event, kind, x) => {
+  assertTrustedSender(event);
+  if (kind === "side") state.settings.sidePanelWidth = Math.round(Math.min(Math.max(260, x - STRIP), mainWindow.getContentSize()[0] * 0.6));
+  if (kind === "split" && splitArea) state.settings.splitRatio = Math.min(0.8, Math.max(0.2, (x - splitArea.x) / splitArea.width));
+  if (kind === "save") saveState();
+  layoutPageViews();
+});
 
 function layoutPageViews(panelWidthOverride) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -1096,15 +1137,18 @@ function layoutPageViews(panelWidthOverride) {
   const bars = state.settings?.showBookmarksBar === false ? 84 : 118;
   const top = (modern ? (position === "top" ? bars : 43) : position === "top" ? 130 : 43) + extra;
   const strip = state.settings?.sidebarEnabled !== false ? STRIP : 0;
-  const open = strip && sidebar.open && !appPageVisible ? SIDE_PANEL : 0;
-  sidebar.layout(open ? { x: strip, y: top, width: SIDE_PANEL, height: height - top } : null);
-  if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); return; }
+  const panel = state.settings?.sidePanelWidth || SIDE_PANEL;
+  const open = strip && sidebar.open && !appPageVisible ? panel : 0;
+  resizeHandles = open ? [{ kind: "side", x: strip + panel - 6, y: top, height: height - top }] : [];
+  sidebar.layout(open ? { x: strip, y: top, width: panel - 6, height: height - top } : null);
+  if (appPageVisible || !getLiveWebContents(view)) { layoutSplit(null, view); sendHandles(); return; }
   const column = modern ? 230 : Math.min(Math.max(170, Number(panelWidthOverride) || Number(state.settings?.panelWidth) || 210), Math.round(width * 0.45));
   let bounds = { x: strip + open, y: top, width: width - strip - open, height: height - top };
   if (position === "left") { bounds.x += column; bounds.width -= column; }
   else if (position === "right") bounds.width -= column;
   else if (position === "bottom") bounds.height -= 76;
   bounds = layoutSplit(bounds, view);
+  sendHandles();
   view.setBounds({ x: Math.max(0, bounds.x), y: Math.max(0, bounds.y), width: Math.max(0, bounds.width), height: Math.max(0, bounds.height) });
 }
 
@@ -1158,7 +1202,7 @@ async function activateTab(tabId) {
       const stillCurrent = views.get(tabId) === view && !contents.isDestroyed() && Boolean(findTab(tabId));
       const cancelled = error?.code === "ERR_ABORTED" || error?.errno === -3;
       if (stillCurrent && !cancelled) {
-        emitTabStatus(tabId, { lastError: error.message, loading: false });
+        emitTabStatus(tabId, { lastError: error.errno ? describeLoadError(error.errno, error.code) : error.message, loading: false });
       }
     }
   }
@@ -3296,8 +3340,41 @@ function logError(kind, error) {
 }
 process.on("uncaughtException", error => logError("uncaughtException", error));
 process.on("unhandledRejection", error => logError("unhandledRejection", error));
-app.on("second-instance", () => {
+// Links handed over by the system when this is the default browser.
+const linksFrom = argv => argv.slice(1).filter(value => /^https?:\/\//i.test(value)).slice(0, 10);
+let pendingLinks = linksFrom(process.argv), linksReady = false;
+function openLinks() {
+  if (!linksReady || !mainWindow) return;
+  for (const url of pendingLinks.splice(0)) mainWindow.webContents.send("browser:command", { externalUrl: url });
+}
+let weatherCache = null;
+ipcMain.handle("weather", async event => {
+  assertTrustedSender(event);
+  const city = String(state.settings?.weatherCity || "").trim();
+  if (!city) return null;
+  if (weatherCache?.city === city && Date.now() - weatherCache.at < 30 * 60000) return weatherCache.data;
+  const get = async url => (await net.fetch(url, { signal: AbortSignal.timeout(6000) })).json();
+  try {
+    const language = state.settings.language === "en" ? "en" : "ru";
+    const place = (await get(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=${language}&name=${encodeURIComponent(city)}`)).results?.[0];
+    if (!place) return { error: "Город не найден" };
+    const now = (await get(`https://api.open-meteo.com/v1/forecast?latitude=${Number(place.latitude)}&longitude=${Number(place.longitude)}&current=temperature_2m,weather_code`)).current;
+    const data = { place: String(place.name), temperature: Math.round(now.temperature_2m), code: Number(now.weather_code) };
+    weatherCache = { city, at: Date.now(), data };
+    return data;
+  } catch { return { error: "Нет связи с сервисом погоды" }; }
+});
+ipcMain.handle("links:ready", event => { assertTrustedSender(event); linksReady = true; openLinks(); });
+ipcMain.handle("default-browser", async event => {
+  assertTrustedSender(event);
+  if (process.platform === "win32") return shell.openExternal("ms-settings:defaultapps");
+  app.setAsDefaultProtocolClient("http");
+  app.setAsDefaultProtocolClient("https");
+});
+app.on("second-instance", (_event, argv) => {
   if (!mainWindow) return;
+  pendingLinks.push(...linksFrom(argv));
+  openLinks();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
 });
@@ -3450,6 +3527,22 @@ const findBookmark = key => getLibrary().bookmarks.find(item => item.url === key
 
 ipcMain.handle("bookmarks:list", event => { assertTrustedSender(event); return bookmarkRows(); });
 ipcMain.handle("bookmarks:toggle", event => { assertTrustedSender(event); toggleActiveBookmark(); return bookmarkRows(); });
+ipcMain.handle("bookmarks:import", async event => {
+  assertTrustedSender(event);
+  const picked = await dialog.showOpenDialog(mainWindow, { properties: ["openFile"], filters: [{ name: "HTML", extensions: ["html", "htm"] }] });
+  if (picked.canceled || !picked.filePaths[0]) return;
+  let message;
+  try {
+    if (fs.statSync(picked.filePaths[0]).size > 10 * 1024 * 1024) throw new Error("Файл больше 10 МБ.");
+    const main = state.groups.find(group => group.type === "normal-browser");
+    const count = getLibrary().addBookmarks(parseBookmarkFile(fs.readFileSync(picked.filePaths[0], "utf8")),
+      { groupId: main?.id || null, tabId: null, accountId: null, profile: "imported" });
+    message = `Добавлено закладок: ${count}.`;
+    emitState();
+  } catch (error) { message = `Не удалось прочитать файл: ${error.message}`; }
+  await showInternalDialog({ title: "Импорт закладок", message, buttons: [{ label: "OK", value: null, primary: true }] });
+});
+ipcMain.handle("tab:icon", (event, tabId) => { assertTrustedSender(event); return tabIcons.get(tabId) || ""; });
 ipcMain.handle("bookmarks:move", (event, { from, to }) => { assertTrustedSender(event); getLibrary().move(from, to); return bookmarkRows(); });
 ipcMain.handle("bookmarks:open", (event, key) => {
   assertTrustedSender(event);
@@ -3595,6 +3688,20 @@ ipcMain.handle("tab:flags-menu", (event, tabId) => {
   if (!tab) return;
   Menu.buildFromTemplate([
     ...newTabItems(), { type: "separator" },
+    { label: "Настройки вкладки", click: sendCommand(`tabui:settings:${tabId}`) },
+    { label: "Очистить данные этого сайта", enabled: views.has(tabId), click: async () => {
+      const contents = getLiveWebContents(views.get(tabId));
+      if (!contents || !/^https?:/i.test(contents.getURL())) return;
+      const origin = new URL(contents.getURL()).origin;
+      const ok = await showInternalDialog({ title: "Очистить данные сайта", message: `Удалить cookies и сохранённые данные ${origin} в этой сессии? Возможно, придётся войти заново.`,
+        buttons: [{ label: "Отмена", value: null }, { label: "Очистить", value: "clear", primary: true }] });
+      if (!ok || contents.isDestroyed()) return;
+      await contents.session.clearStorageData({ origin });
+      contents.reload();
+    } },
+    { label: views.has(tabId) ? "Приостановить" : "Возобновить", click: sendCommand(`tabui:suspend:${tabId}`) },
+    { label: "Удалить вкладку и сессию", click: sendCommand(`tabui:delete:${tabId}`) },
+    { type: "separator" },
     { label: tab.pinned ? "Открепить вкладку" : "Закрепить вкладку", click: () => toggleTabFlag(tabId, "pinned") },
     { label: tab.muted ? "Включить звук" : "Выключить звук", click: () => toggleTabFlag(tabId, "muted") },
     { label: "Видео в плавающем окне", enabled: views.has(tabId), click: () => pictureInPicture(getLiveWebContents(views.get(tabId))) },

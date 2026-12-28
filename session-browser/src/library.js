@@ -16,6 +16,14 @@ function toggleBookmark(bookmarks, url, title, context) {
   return [{ url, title: title || url, ...context }, ...bookmarks];
 }
 
+const ENTITIES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+function parseBookmarkFile(html) {
+  return [...String(html).matchAll(/<a\s[^>]*?href="([^"]+)"[^>]*>([^<]*)<\/a>/gi)]
+    .map(match => match.slice(1).map(text => text.replace(/&(amp|lt|gt|quot|#39);/g, entity => ENTITIES[entity]).trim()))
+    .filter(([url]) => isWeb(url))
+    .map(([url, title]) => ({ url, title: title || url }));
+}
+
 function moveItem(list, from, to) {
   if (![from, to].every(index => Number.isInteger(index) && index >= 0 && index < list.length)) return list;
   const next = [...list];
@@ -52,9 +60,16 @@ function createLibrary(file) {
     toggle(url, title, context) { data.bookmarks = toggleBookmark(data.bookmarks, url, title, context); save(); },
     remove(url, profile) { data.bookmarks = data.bookmarks.filter(item => !samePage(item, url, { profile })); save(); },
     move(from, to) { data.bookmarks = moveItem(data.bookmarks, from, to); save(); },
+    addBookmarks(entries, context) {
+      const known = new Set(data.bookmarks.map(item => item.url));
+      const added = entries.filter(entry => !known.has(entry.url) && known.add(entry.url)).map(entry => ({ ...entry, ...context }));
+      data.bookmarks = [...data.bookmarks, ...added];
+      save();
+      return added.length;
+    },
     clearHistory() { data.history = []; save(); },
     flush
   };
 }
 
-module.exports = { moveItem, addVisit, toggleBookmark, createLibrary };
+module.exports = { parseBookmarkFile, moveItem, addVisit, toggleBookmark, createLibrary };

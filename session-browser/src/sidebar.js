@@ -73,10 +73,10 @@ function createSidebar({ getWindow }) {
     get open() { return open; },
     toggle(url) { hide(); open = open === url ? null : url; },
     layout(bounds) {
-      hide();
-      if (!open || !bounds) return;
-      const item = view(open);
-      getWindow().contentView.addChildView(item);
+      if (!open || !bounds) return hide();
+      const item = view(open), content = getWindow().contentView;
+      for (const other of views.values()) if (other !== item && content.children.includes(other)) content.removeChildView(other);
+      if (!content.children.includes(item)) content.addChildView(item);
       item.setBounds(bounds);
     },
     async read(extra, allowed = () => true) {

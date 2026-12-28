@@ -124,3 +124,18 @@ ai.onDelta(text => { if (!live) return; liveText += text; render(live, liveText)
 ai.onStep(name => { const clock = $("log").querySelector("small:last-of-type"); if (clock) clock.dataset.step = STEPS[name] || name; });
 ai.onConfirm(text => { $("confirm").querySelector("p").textContent = text; $("confirm").hidden = false; });
 for (const [id, ok] of [["yes", true], ["no", false]]) $(id).onclick = () => { $("confirm").hidden = true; ai.call("answer", ok); };
+
+const bar = document.querySelector("header");
+let grip = null;
+bar.style.cursor = "move";
+bar.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || event.target.closest("button,select")) return;
+  grip = { x: event.screenX, y: event.screenY };
+  bar.setPointerCapture(event.pointerId);
+});
+bar.addEventListener("pointermove", event => {
+  if (!grip) return;
+  window.ai.call("move", { x: event.screenX - grip.x, y: event.screenY - grip.y });
+  grip = { x: event.screenX, y: event.screenY };
+});
+bar.addEventListener("pointerup", () => { grip = null; });

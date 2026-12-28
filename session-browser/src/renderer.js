@@ -29,7 +29,8 @@ const en = {
   "создать первую группу": "create your first group", "назад": "back", "перейти": "go",
   "аккаунты": "accounts", "настройки": "settings", "добавить группу": "add group", "добавить аккаунт": "add account",
   "настройки группы": "group settings", "настройки вкладки": "tab settings", "назад": "back",
-  "настройки браузера": "browser settings", "внешний вид": "appearance", "тема оформления": "theme",
+  "настройки браузера": "browser settings", "панели и кнопки": "panels and buttons", "вкладки и группы": "tabs and groups",
+  "стартовая и поиск": "start page and search", "приватность": "privacy", "данные и аккаунты": "data and accounts", "основные": "general", "дополнительно": "more", "внешний вид": "appearance", "тема оформления": "theme",
   "тёмная": "dark", "светлая": "light", "масштаб веб-страниц": "web page zoom", "сохранить настройки": "save settings",
   "резервное копирование": "backup", "экспорт данных": "export data", "импорт данных": "import data",
   "очистка данных": "data cleanup", "очистить кэш": "clear cache", "очистить данные сайтов": "clear website data",
@@ -185,22 +186,13 @@ function render() {
     label.className = "group-label";
     label.textContent = group.name;
 
-    const settings = document.createElement("button");
-    settings.className = "group-settings";
-    settings.type = "button";
-    settings.title = "Настройки группы";
-    settings.textContent = "⚙";
-    settings.addEventListener("click", event => {
-      event.stopPropagation();
-      run(() => groupMenu(group));
-    });
     if (group.type === "normal-browser") {
       const browserMark = document.createElement("span");
       browserMark.className = "group-browser-mark";
       browserMark.textContent = "🌐";
       browserMark.title = "Обычный браузер · общая сессия группы";
-      chip.append(grip, browserMark, label, settings);
-    } else chip.append(grip, label, settings);
+      chip.append(grip, browserMark, label);
+    } else chip.append(grip, label);
     chip.addEventListener("click", () => run(() => api.activateGroup({ groupId: group.id })));
     if (modern) chip.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: group.id, place: "bar" }); });
     chip.addEventListener("dragstart", event => {
@@ -227,6 +219,9 @@ function render() {
     if (grouped) {
       const label = Object.assign(document.createElement("button"), { className: "strip-group", textContent: current.name, title: "Щелчок: развернуть или свернуть. Правая кнопка: меню группы" });
       label.style.setProperty("--item-color", current.color || "#64748b");
+      label.dataset.stripGroup = current.id;
+      label.draggable = true;
+      label.addEventListener("dragstart", event => event.dataTransfer.setData("text/strip-group", current.id));
       label.addEventListener("click", () => run(async () => {
         if (!expandedGroups.has(current.id)) {
           expandedGroups.add(current.id);
@@ -276,34 +271,11 @@ function render() {
       const actions = document.createElement("div");
       actions.className = "tab-actions";
 
-      const pause = document.createElement("button");
-      pause.className = "tab-action";
-      pause.title = tab.isOpen ? "Приостановить (выгрузить страницу, сохранив сессию)" : "Возобновить вкладку";
-      pause.textContent = tab.isOpen ? "Ⅱ" : "▶";
-      pause.addEventListener("click", event => {
-        event.stopPropagation();
-        if (tab.isOpen) run(() => api.closeTab({ tabId: tab.id }));
-        else run(() => api.activateTab({ tabId: tab.id }));
-      });
 
-      const settings = document.createElement("button");
-      settings.className = "tab-action";
-      settings.title = "Настройки вкладки";
-      settings.textContent = "⚙";
-      settings.addEventListener("click", event => {
-        event.stopPropagation();
-        run(() => tabSettings(tab, group));
-      });
-
-      const remove = document.createElement("button");
-      remove.className = "tab-action danger";
+      const remove = make("button", "tab-action danger", "×");
       remove.title = "Удалить вкладку и сессию";
-      remove.textContent = "×";
-      remove.addEventListener("click", event => {
-        event.stopPropagation();
-        run(() => deleteTabFromGroup(tab, current));
-      });
-      actions.append(pause, settings, remove);
+      remove.addEventListener("click", event => { event.stopPropagation(); run(() => deleteTabFromGroup(tab, current)); });
+      actions.append(remove);
 
       if (tab.audible || tab.muted) {
         const sound = document.createElement("button");
@@ -319,9 +291,14 @@ function render() {
         run(() => api.tabFlagsMenu(tab.id));
       });
 
+      chip.title = text.title;
+      chip.dataset.tabId = tab.id;
+      chip.dataset.owner = current.id;
       chip.append(dot, text, actions);
       chip.addEventListener("click", () => run(() => api.activateTab({ tabId: tab.id })));
+      chip.addEventListener("dragend", () => chip.classList.remove("dragging"));
       chip.addEventListener("dragstart", event => {
+        chip.classList.add("dragging");
         event.dataTransfer.setData("text/tab-id", tab.id);
         event.dataTransfer.effectAllowed = "move";
       });
@@ -350,6 +327,7 @@ function render() {
   const insecure = shownUrl.startsWith("http://");
   lock.textContent = shownUrl.startsWith("https://") ? "🔒" : insecure ? "⚠" : "●";
   lock.title = shownUrl.startsWith("https://") ? "Соединение зашифровано (HTTPS)" : insecure ? "Соединение не защищено (HTTP)" : "";
+  drawTabIcon(current?.id);
   els.emptyState.style.display = current ? "none" : "flex";
   els.addTab.disabled = !group && !modern;
   els.addTab.title = modern ? "Новая вкладка" : group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
@@ -482,7 +460,8 @@ async function renderPageDialog(payload) {
       activePageDialog = null;
       page.hidden = true;
       page.replaceChildren();
-      document.body.classList.remove("internal-page-open", "group-settings-open");
+      document.body.classList.remove("internal-page-open", "group-settings-open", "start-page-open");
+      page.style.inset = ""; startChip.classList.remove("active");
       return api.setViewVisible(true).catch(() => false).finally(() => resolve(value));
     }
     function makeButton(button, parent) {
@@ -505,11 +484,15 @@ async function renderPageDialog(payload) {
 
     if (Array.isArray(spec.sections) && spec.sections.length) {
       const sectionCards = [];
-      for (const section of spec.sections) {
+      const list = spec.title === "Настройки браузера" ? groupSettingsSections(spec.sections) : spec.sections;
+      for (const section of list) {
         const card = document.createElement("section"); card.className = `app-page-section${section.className ? ` ${section.className}` : ""}`;
         if (section.title) { const h = document.createElement("h2"); h.className = "app-page-section-title"; h.textContent = section.title; card.append(h); }
-        for (const field of section.fields || []) addField(field, card);
-        if (section.buttons?.length) { const row = document.createElement("div"); row.className = `app-page-actions${section.layout === "vertical" ? " vertical" : ""}`; section.buttons.forEach(button => makeButton(button, row)); card.append(row); }
+        for (const part of section.parts || [section]) {
+          if (section.parts?.length > 1) card.append(make("h3", "settings-subtitle", part.title));
+          for (const field of part.fields || []) addField(field, card);
+          if (part.buttons?.length) { const row = document.createElement("div"); row.className = `app-page-actions${part.layout === "vertical" ? " vertical" : ""}`; part.buttons.forEach(button => makeButton(button, row)); card.append(row); }
+        }
         sectionCards.push(card);
       }
       if (spec.sidebarNavigation) {
@@ -517,7 +500,7 @@ async function renderPageDialog(payload) {
         const nav = document.createElement("nav"); nav.className = "settings-category-nav"; nav.setAttribute("aria-label", "Категории настроек");
         const panels = document.createElement("div"); panels.className = "settings-category-panels";
         sectionCards.forEach((card, index) => {
-          const label = spec.sections[index].title || `Раздел ${index + 1}`;
+          const label = list[index].title || `Раздел ${index + 1}`;
           const button = document.createElement("button"); button.type = "button"; button.className = `settings-category-button${index === 0 ? " active" : ""}`; button.textContent = label;
           button.addEventListener("click", () => {
             sectionCards.forEach((item, itemIndex) => { item.hidden = itemIndex !== index; });
@@ -823,8 +806,8 @@ async function groupMenu(group) {
 async function showGettingStarted() {
   const english = state.settings?.language === "en";
   await showDialog({ title: english ? "How to get started" : "Как начать работу?", message: english
-    ? "1. Create a group, or choose the regular browser type.\n2. Add tabs to a group. Regular browser tabs share one session; isolated tabs use separate sessions.\n3. Attach an account to a tab or to a regular browser group.\n4. Store and manage logins in the Accounts manager.\n5. Switch between groups using the group bar.\n6. Use the start page as a desktop with group and tab tiles.\n7. Customize colors, panel position and sizes in Settings.\n8. Export or import data using encrypted backup files.\n9. Anonymous tabs use temporary isolated local sessions and are cleared when closed.\n10. Configure website permissions for each site and session.\n\nShortcuts: Ctrl+1…9 — tabs; Ctrl+Shift+1…9 — groups; Ctrl+←/→ — tabs; Ctrl+Shift+←/→ — groups."
-    : "1. Создайте группу или выберите тип «Обычный браузер».\n2. Добавьте вкладки. В обычном браузере вкладки используют общую сессию, в изолированной группе — отдельные.\n3. Привяжите аккаунт к вкладке или к группе обычного браузера.\n4. Храните логины и пароли в менеджере аккаунтов.\n5. Переключайтесь между группами с помощью панели групп.\n6. Используйте стартовую страницу как рабочий стол с плитками групп и вкладок.\n7. Настраивайте цвета, расположение и размеры панелей в настройках.\n8. Переносите данные с помощью зашифрованных файлов импорта и экспорта.\n9. Анонимные вкладки используют временные изолированные сессии и очищаются при закрытии.\n10. Настраивайте разрешения сайтов отдельно для каждого сайта и каждой сессии.\n\nГорячие клавиши: Ctrl+1…9 — вкладки; Ctrl+Shift+1…9 — группы; Ctrl+←/→ — вкладки; Ctrl+Shift+←/→ — группы.",
+    ? "1. Regular tabs share one sign-in. In a site group every tab has its own account.\n2. Right-click a tab or group for its settings and actions.\n3. The start page has search, tiles and widgets: right-click to add tiles, drag to arrange.\n4. Colors, fonts, buttons and effects are in Settings.\n5. Right-click a page with video to open it in a floating window.\n6. Make encrypted backups to move your data.\n\nCtrl+1…9 switches tabs, Ctrl+Shift+1…9 switches groups."
+    : "1. В обычных вкладках вход общий. В группе сайта у каждой вкладки свой аккаунт.\n2. Настройки и действия вкладки или группы открываются правой кнопкой.\n3. На стартовой странице есть поиск, плитки и виджеты: плитки добавляются правой кнопкой, всё перетаскивается мышью.\n4. Цвета, шрифт, кнопки и эффекты меняются в настройках.\n5. Видео открывается в плавающем окне через правую кнопку по странице.\n6. Для переноса данных делайте зашифрованные резервные копии.\n\nCtrl+1…9 — вкладки, Ctrl+Shift+1…9 — группы.",
     buttons: [{ label: english ? "Close" : "Закрыть", value: "ok", primary: true }] });
 }
 
@@ -1219,7 +1202,7 @@ function renderStartPageTiles() {
     const sourceColor = tab ? tabBehavior.resolveTabColor(tab, linkedAccount, parentGroup) : (group.color || "#64748b");
     card.style.setProperty("--item-color", sourceColor);
     if (Number.isFinite(tile.x) && Number.isFinite(tile.y)) { card.style.left = `${tile.x}px`; card.style.top = `${tile.y}px`; }
-    else { const index = tiles.findIndex(item => startTileKey(item) === startTileKey(tile)); card.style.left = `${24 + (index % 5) * 158}px`; card.style.top = `${24 + Math.floor(index / 5) * 132}px`; }
+    else { const index = tiles.findIndex(item => startTileKey(item) === startTileKey(tile)); card.style.left = `${24 + Math.floor(index / 5) * 158}px`; card.style.top = `${24 + (index % 5) * 128}px`; }
     const icon = document.createElement("span"); icon.className = "start-tile-icon"; icon.textContent = group ? "▦" : "◫";
     const title = document.createElement("span"); title.className = "start-tile-title"; title.textContent = source.name;
     card.append(icon, title);
@@ -1399,6 +1382,8 @@ function closeStartPage() {
   els.appPage.hidden = true;
   els.appPage.replaceChildren();
   document.body.classList.remove("internal-page-open", "start-page-open");
+  els.appPage.style.inset = "";
+  startChip.classList.remove("active");
   api.setViewVisible(true).catch(() => false);
   applyPanelLayout();
 }
@@ -1415,12 +1400,14 @@ async function openStartPage() {
   const wallpaper = Object.assign(document.createElement("button"), { type: "button", className: "app-page-button wallpaper-button", textContent: "Обои" });
   wallpaper.addEventListener("click", () => run(async () => paint(await api.wallpaper("menu"))));
   header.append(wallpaper);
-  if (state.settings?.showWidgets !== false) queueMicrotask(() => addWidgets(page).catch(() => {}));
+  startTabKept = true;
+  if (state.settings?.showWidgets !== false) queueMicrotask(() => addWidgets(page).then(floatWidgets).catch(() => {}));
   const heading = document.createElement("h1"); heading.textContent = state.settings?.language === "en" ? "Browser start page" : "Стартовая страница";
-  header.append(back, heading);
+  header.prepend(back);
   const content = document.createElement("div"); content.className = "app-page-content start-page-content";
   const overviewButton = document.createElement("button"); overviewButton.className = "app-page-button start-overview-button"; overviewButton.textContent = "Все группы и вкладки";
-  overviewButton.addEventListener("click", () => openAllTabsOverview());
+  overviewButton.addEventListener("click", () => { closeStartPage(); openAllTabsOverview(); });
+  overviewButton.hidden = Boolean(state.settings?.hiddenButtons?.includes("allTabsButton"));
   const clockBlock = document.createElement("section"); clockBlock.className = "start-clock-block";
   const clock = document.createElement("div"); clock.className = "start-clock";
   const date = document.createElement("div"); date.className = "start-date";
@@ -1428,10 +1415,27 @@ async function openStartPage() {
   clockBlock.append(clock, date, weekday);
   const tileBox = document.createElement("section"); tileBox.className = "start-tiles";
   tileBox.addEventListener("contextmenu", event => { event.preventDefault(); run(() => showStartPageMenu()); });
-  content.append(clockBlock, overviewButton, tileBox);
+  const search = make("input", "start-search");
+  search.type = "search"; search.placeholder = state.settings?.language === "en" ? "Search or enter address" : "Поиск или адрес сайта";
+  search.addEventListener("keydown", event => {
+    const url = search.value.trim();
+    if (event.key !== "Enter" || !url) return;
+    closeStartPage();
+    run(async () => {
+      let main = state.groups.find(item => item.type === "normal-browser");
+      if (!main) { await openOrdinaryBrowser(); state = await api.getState(); main = state.groups.find(item => item.type === "normal-browser"); }
+      await api.createTab({ groupId: main.id, url });
+    });
+  });
+  const center = make("div", "start-center");
+  center.append(clockBlock, search, overviewButton);
+  content.append(tileBox, center);
   page.append(header, content);
   page.hidden = false;
-  document.body.classList.add("internal-page-open", "start-page-open");
+  document.body.classList.add("start-page-open");
+  placeStartPage();
+  startChip.hidden = false;
+  startChip.classList.add("active");
   back.addEventListener("click", closeStartPage);
   const updateClock = () => {
     const now = new Date();
@@ -1446,6 +1450,7 @@ async function openStartPage() {
   const hidden = await api.setViewVisible(false).catch(() => false);
   if (!hidden) { closeStartPage(); showToast("Не удалось открыть стартовую страницу."); return; }
   applyPanelLayout();
+  placeStartPage();
 }
 
 function requestViewBounds() {
@@ -1473,6 +1478,7 @@ for (const rail of [els.groups, els.tabs]) {
     }
   }, { passive: false });
 }
+document.getElementById("emptyStartPage").addEventListener("click", () => run(openStartPage));
 const welcomeHelp = document.getElementById("welcomeHelp");
 if (welcomeHelp) welcomeHelp.addEventListener("click", () => run(showGettingStarted));
 async function newOrdinaryTab() {
@@ -1535,6 +1541,14 @@ api.onCommand(command => {
     const main = state.groups.find(item => item.type === "normal-browser");
     if (main) await api.createTab({ groupId: main.id, url: command.slice(9) });
   });
+  const tabCommand = /^tabui:(settings|suspend|delete):(.+)$/.exec(command);
+  if (tabCommand) {
+    const [, action, tabId] = tabCommand;
+    const group = state.groups.find(item => item.tabs.some(tab => tab.id === tabId));
+    const tab = group?.tabs.find(item => item.id === tabId);
+    if (tab) run(() => action === "settings" ? tabSettings(tab, group) : action === "delete" ? deleteTabFromGroup(tab, group)
+      : tab.isOpen ? api.closeTab({ tabId }) : api.activateTab({ tabId }));
+  }
   const match = /^group:([^:]+):(.+)$/.exec(command);
   if (match) run(() => groupCommand(match[1], match[2]));
 });
@@ -1701,16 +1715,17 @@ async function settingsManager() {
       ] },
       { title: "Цвета и шрифт", fields: [
         { name: "colorPreset", label: "Готовая палитра (заменит цвета ниже)", type: "select", value: "",
-          options: [["", "Не менять"], ["graphite", "Графит"], ["forest", "Лес"], ["sand", "Песок (светлая)"], ["ocean", "Океан"], ["plum", "Слива"]].map(([value, label]) => ({ value, label })) },
+          options: [["", "Не менять"], ["graphite", "Графит"], ["forest", "Лес"], ["sand", "Песок (светлая)"], ["ocean", "Океан"], ["plum", "Слива"], ["reset", "Сбросить к стандартным"]].map(([value, label]) => ({ value, label })) },
         { name: "customColors", label: "Использовать свои цвета", type: "checkbox", value: Boolean(current.customColors) },
         ...[["bgColor", "Фон"], ["topBarColor", "Верхняя панель"], ["panelColor", "Нижние панели"], ["buttonColor", "Кнопки и поля"], ["textColor", "Текст"], ["mutedColor", "Второстепенный текст"], ["lineColor", "Линии и рамки"], ["gradientFrom", "Градиент обоев: начало"], ["gradientTo", "Градиент обоев: конец"]]
           .map(([name, label]) => ({ name, label, type: "color", value: current[name] })),
         { name: "uiFont", label: "Шрифт", type: "select", value: current.uiFont || "", options: ["", "Arial", "Verdana", "Tahoma", "Georgia", "Consolas"].map(value => ({ value, label: value || "Segoe UI" })) },
         { name: "uiFontSize", label: "Размер текста (11–18)", type: "number", value: current.uiFontSize || 13 },
+        { name: "animations", label: "Анимации и эффекты", type: "checkbox", value: current.animations !== false },
         { name: "tabOutline", label: "Обводка вкладок и групп", type: "checkbox", value: current.tabOutline !== false }
       ] },
-      { title: "Виджеты стартовой страницы", fields: [["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"]]
-        .map(([id, label]) => ({ name: `nowidget_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenWidgets?.includes(id)) })) },
+      { title: "Виджеты стартовой страницы", fields: [{ name: "weatherCity", label: "Город для погоды (пусто — выключено)", value: current.weatherCity || "" }, ...[["calendar", "Календарь"], ["downloads", "Загрузки"], ["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"]]
+        .map(([id, label]) => ({ name: `nowidget_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenWidgets?.includes(id)) }))] },
       { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"], ["accountsButton", "Менеджер аккаунтов"], ["allTabsButton", "Все группы и вкладки"]]
         .map(([id, label]) => ({ name: `hide_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenButtons?.includes(id)) })) },
       { title: "Боковая панель, плеер, виджеты", fields: [
@@ -1744,8 +1759,10 @@ async function settingsManager() {
         { label: "ИИ-помощник", value: "ai", fullWidth: true },
         { label: "Папка для загрузок", value: "folder", fullWidth: true },
         { label: "Проверить обновления", value: "check-updates", fullWidth: true },
+        { label: "Сделать браузером по умолчанию", value: "default-browser", fullWidth: true },
         { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
         { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
+        { label: "Импорт закладок из HTML-файла", value: "bookmarks-import", fullWidth: true },
         { label: "Добавить расширение из папки", value: "extensions-add", fullWidth: true },
         { label: "Отключить расширения", value: "extensions-clear", fullWidth: true },
         { label: "О браузере", value: "about", link: true }
@@ -1774,6 +1791,8 @@ async function settingsManager() {
   }
   if (result.action === "ai") return api.toggleAi(true);
   if (result.action === "check-updates") return api.checkUpdates();
+  if (result.action === "bookmarks-import") return api.importBookmarks();
+  if (result.action === "default-browser") return api.setDefaultBrowser();
   if (result.action === "accounts") return accountsManager();
   if (result.action === "permissions") return permissionsManager();
   if (result.action === "all-permissions") return allPermissionsManager();
@@ -1860,6 +1879,7 @@ function applyTheme() {
     const button = document.getElementById(id);
     if (button) button.hidden = Boolean(settings.hiddenButtons?.includes(id));
   }
+  document.body.classList.toggle("no-animations", settings.animations === false);
   drawBattery();
   applyPanelLayout();
   translateDom(document.body);
@@ -1934,6 +1954,12 @@ api.onFound(({ active, total }) => { findUi.findCount.textContent = `${active}/$
 api.onStateChanged(nextState => { if (nextState.activeTabId !== findTabId) closeFind(); });
 
 api.onCommand(command => {
+  if (command.externalUrl) return run(async () => {
+    closeStartPage();
+    let main = state.groups.find(item => item.type === "normal-browser");
+    if (!main) { await openOrdinaryBrowser(); state = await api.getState(); main = state.groups.find(item => item.type === "normal-browser"); }
+    await api.createTab({ groupId: main.id, url: command.externalUrl });
+  });
   if (command.openUrl) return run(async () => {
     const { groupId, tabId, accountId, openUrl: url } = command;
     if (!tabId) return api.createTab({ groupId, url, ...(accountId ? { accountId } : {}) });
@@ -2060,7 +2086,7 @@ const playerButton = (text, action) => {
 };
 const toggleButton = playerButton("⏸", "toggle");
 const likeButton = playerButton("♡", "like");
-playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, likeButton, playerButton("⧉", "pip"), playerButton("✕", "close"));
+playerBar.append(playerButton("⏮", "prev"), toggleButton, playerButton("⏭", "next"), track, progress, clockText, likeButton, playerButton("✕", "close"));
 playerBar.hidden = true;
 document.body.append(sideStrip, playerBar);
 
@@ -2107,10 +2133,39 @@ api.onStateChanged(next => document.body.classList.toggle("has-sidebar", next.se
 const QUOTES = ["Начать — уже половина дела.", "Лучше сделать сегодня, чем идеально никогда.", "Спешите медленно.", "Порядок во вкладках — порядок в голове."];
 async function addWidgets(page) {
   const grid = make("section", "widgets");
+  const monthView = () => {
+    const now = new Date(), table = make("table", "calendar");
+    const offset = (new Date(now.getFullYear(), now.getMonth(), 1).getDay() + 6) % 7;
+    const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const cells = [..."пн вт ср чт пт сб вс".split(" "), ...Array(offset).fill(""), ...Array.from({ length: days }, (_, i) => i + 1)];
+    for (let i = 0; i < cells.length; i += 7) {
+      const row = table.insertRow();
+      cells.slice(i, i + 7).forEach(value => { const cell = row.insertCell(); cell.textContent = value; if (value === now.getDate()) cell.className = "today"; });
+    }
+    return table;
+  };
   const card = (id, title, child) => { if (state.settings?.hiddenWidgets?.includes(id)) return; const box = make("div", "widget"); box.append(make("b", "", title), child); grid.append(box); };
   const note = make("textarea", "widget-note");
   note.value = state.settings?.note || ""; note.placeholder = "Заметка…";
   note.addEventListener("change", () => run(async () => { state = await api.updateSettings({ note: note.value.slice(0, 2000) }); }));
+  card("calendar", "Календарь", monthView());
+  if (state.settings?.weatherCity) {
+    const report = make("div", "", "…");
+    card("weather", "Погода", report);
+    const weather = await api.weather().catch(() => null);
+    const sky = code => code === 0 ? "☀️" : code < 4 ? "⛅" : code < 50 ? "🌫️" : code < 70 || (code >= 80 && code < 83) ? "🌧️" : code < 87 ? "❄️" : "⛈️";
+    report.textContent = !weather || weather.error ? weather?.error || "Нет данных" : `${sky(weather.code)} ${weather.temperature} °C · ${weather.place}`;
+  }
+  const files = (await api.downloads("list").catch(() => [])).map((row, index) => ({ row, index })).slice(0, 3);
+  const fileList = make("div", "widget-files");
+  for (const { row, index } of files) {
+    const open = make("button", "widget-file", row.name);
+    open.disabled = row.state !== "completed";
+    open.addEventListener("click", () => api.downloads("open", index));
+    fileList.append(open);
+  }
+  if (!files.length) fileList.textContent = "Загрузок пока нет";
+  card("downloads", "Загрузки", fileList);
   card("note", "Заметка", note);
   const recent = make("div", "widget-list");
   for (const item of await api.recentHistory()) recent.append(make("span", "", item.title));
@@ -2178,3 +2233,164 @@ els.address.addEventListener("focus", async () => {
   const items = await api.suggestions();
   suggestionList.replaceChildren(...items.map(item => new Option(item.title || item.url, item.url)));
 });
+
+// The start page behaves like a tab: the header stays, a chip in the tab strip reopens or closes it.
+let startTabKept = false;
+const startChip = make("div", "start-chip");
+startChip.hidden = true;
+const startChipOpen = make("button", "", "⌂ Стартовая");
+const startChipClose = make("button", "", "×");
+startChipClose.title = "Закрыть стартовую страницу";
+startChip.append(startChipOpen, startChipClose);
+els.tabs.before(startChip);
+startChipOpen.addEventListener("click", () => { if (!document.body.classList.contains("start-page-open")) run(openStartPage); });
+startChipClose.addEventListener("click", () => { startChip.hidden = true; startTabKept = false; if (document.body.classList.contains("start-page-open")) closeStartPage(); });
+document.querySelector(".app-header").addEventListener("click", event => {
+  if (document.body.classList.contains("start-page-open") && !event.target.closest(".start-chip")) closeStartPage();
+}, true);
+function placeStartPage() {
+  if (!document.body.classList.contains("start-page-open")) return;
+  const box = document.getElementById("browserArea").getBoundingClientRect();
+  els.appPage.style.inset = `${box.top}px ${innerWidth - box.right}px ${innerHeight - box.bottom}px ${box.left}px`;
+}
+addEventListener("resize", () => {
+  placeStartPage();
+  requestAnimationFrame(() => {
+    const widgets = els.appPage.querySelectorAll(".widget");
+    widgets.forEach(widget => delete widget.dataset.placed);
+    widgets.forEach(widget => widget.reposition?.());
+  });
+});
+function floatWidgets() {
+  const widgets = els.appPage.querySelectorAll(".widget");
+  widgets.forEach((widget, index) => {
+    const key = `widget-pos:${widget.querySelector("b").textContent}`;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    const area = widget.parentElement;
+    const clamp = (value, max) => Math.max(0, Math.min(Math.max(0, max), value));
+    const move = (x, y) => { widget.style.left = `${clamp(x, area.clientWidth - widget.offsetWidth)}px`; widget.style.top = `${clamp(y, area.clientHeight - widget.offsetHeight)}px`; };
+    const settle = (x, y) => {
+      move(x, y);
+      const others = [...widgets].slice(0).filter(item => item !== widget && item.dataset.placed);
+      const free = (left, top) => others.every(item => left + widget.offsetWidth <= item.offsetLeft || left >= item.offsetLeft + item.offsetWidth
+        || top + widget.offsetHeight <= item.offsetTop || top >= item.offsetTop + item.offsetHeight);
+      const startX = widget.offsetLeft, startY = widget.offsetTop;
+      if (!free(startX, startY)) {
+        let best = null;
+        for (let left = 0; left <= area.clientWidth - widget.offsetWidth; left += 20) for (let top = 0; top <= area.clientHeight - widget.offsetHeight; top += 20) {
+          const distance = (left - startX) ** 2 + (top - startY) ** 2;
+          if ((!best || distance < best.distance) && free(left, top)) best = { left, top, distance };
+        }
+        if (best) move(best.left, best.top);
+      }
+      widget.dataset.placed = "1";
+    };
+    const calendar = Boolean(widget.querySelector(".calendar"));
+    const side = [...widgets].filter(item => !item.querySelector(".calendar"));
+    widget.reposition = () => {
+      try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+      settle(saved?.x ?? (calendar ? 190 : area.clientWidth - 244),
+      saved?.y ?? (calendar ? area.clientHeight - widget.offsetHeight - 48 : 64 + side.indexOf(widget) * (area.clientHeight - 72) / side.length));
+    };
+    widget.reposition();
+    let drag = null;
+    widget.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || event.target.closest("textarea")) return;
+      drag = { x: event.clientX - widget.offsetLeft, y: event.clientY - widget.offsetTop };
+      widget.setPointerCapture(event.pointerId);
+    });
+    widget.addEventListener("pointermove", event => { if (drag) move(event.clientX - drag.x, event.clientY - drag.y); });
+    widget.addEventListener("pointerup", () => {
+      if (!drag) return;
+      drag = null;
+      settle(Math.round(widget.offsetLeft / 20) * 20, Math.round(widget.offsetTop / 20) * 20);
+      try { localStorage.setItem(key, JSON.stringify({ x: widget.offsetLeft, y: widget.offsetTop })); } catch {}
+    });
+  });
+}
+
+// Related settings share one category, with the old section names kept as subheadings.
+function groupSettingsSections(sections) {
+  const plan = [
+    ["Основные", ["Основные", "Часы и вход на сайты"]],
+    ["Внешний вид", ["Дизайн", "Оформление", "Цвета и шрифт"]],
+    ["Панели и кнопки", ["Кнопки на панели", "Боковая панель, плеер, виджеты"]],
+    ["Вкладки и группы", ["Вкладки и группы"]],
+    ["Стартовая и поиск", ["Поиск и новая вкладка", "Виджеты стартовой страницы"]],
+    ["Приватность", ["Разрешения по умолчанию для всего браузера", "Конфиденциальность"]],
+    ["Данные и аккаунты", ["Аккаунты", "Импорт и экспорт"]]
+  ];
+  const used = new Set();
+  const grouped = plan.map(([title, names]) => {
+    const parts = names.map(name => sections.find(section => section.title === name)).filter(Boolean);
+    parts.forEach(part => used.add(part));
+    return { title, parts };
+  }).filter(group => group.parts.length);
+  return [...grouped, ...sections.filter(section => !used.has(section))];
+}
+
+// Where each group sits in the strip: id of the ordinary tab it stands before.
+const stripPositions = () => { try { return JSON.parse(localStorage.getItem("strip-positions")) || {}; } catch { return {}; } };
+function placeStripGroups() {
+  for (const [groupId, before] of Object.entries(stripPositions())) {
+    const label = els.tabs.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
+    const target = els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
+    if (!label || !target) continue;
+    const block = [label, ...els.tabs.querySelectorAll(`[data-owner="${CSS.escape(groupId)}"]`)];
+    for (const node of block) target.before(node);
+  }
+}
+const stripObserver = new MutationObserver(() => {
+  stripObserver.disconnect();
+  placeStripGroups();
+  stripObserver.observe(els.tabs, { childList: true });
+});
+stripObserver.observe(els.tabs, { childList: true });
+els.tabs.addEventListener("dragover", event => { if (event.dataTransfer.types.includes("text/strip-group")) event.preventDefault(); }, true);
+els.tabs.addEventListener("drop", event => {
+  const groupId = event.dataTransfer.getData("text/strip-group");
+  if (!groupId) return;
+  event.preventDefault(); event.stopPropagation();
+  const positions = stripPositions();
+  const target = event.target.closest("[data-tab-id]");
+  const main = state.groups.find(group => group.type === "normal-browser");
+  if (target && target.dataset.owner === main?.id) positions[groupId] = target.dataset.tabId; else delete positions[groupId];
+  try { localStorage.setItem("strip-positions", JSON.stringify(positions)); } catch {}
+  render();
+}, true);
+const handleLayer = make("div", "resize-handles");
+document.body.append(handleLayer);
+api.onHandles(list => {
+  if (handleLayer.querySelector(".dragging")) return;
+  handleLayer.replaceChildren(...list.map(item => {
+    const node = make("div", "resize-handle");
+    Object.assign(node.style, { left: `${item.x}px`, top: `${item.y}px`, height: `${item.height}px` });
+    node.addEventListener("pointerdown", event => { node.setPointerCapture(event.pointerId); node.classList.add("dragging"); });
+    node.addEventListener("pointermove", event => {
+      if (!node.classList.contains("dragging")) return;
+      node.style.left = `${event.clientX - 3}px`;
+      const pending = node.pendingX !== undefined;
+      node.pendingX = event.clientX;
+      if (!pending) requestAnimationFrame(() => { api.resizeLayout(item.kind, node.pendingX); node.pendingX = undefined; });
+    });
+    node.addEventListener("lostpointercapture", () => { node.classList.remove("dragging"); api.resizeLayout("save"); });
+    return node;
+  }));
+});
+api.resizeLayout();
+
+// Ask for links passed on the command line once the state has loaded.
+setTimeout(() => api.linksReady(), 1500);
+
+const addressIcon = make("img", "address-icon");
+addressIcon.alt = ""; addressIcon.hidden = true;
+els.address.before(addressIcon);
+let iconTab = null;
+async function drawTabIcon(tabId) {
+  iconTab = tabId;
+  const source = tabId ? await api.tabIcon(tabId).catch(() => "") : "";
+  if (iconTab !== tabId) return;
+  addressIcon.hidden = !source;
+  if (source) addressIcon.src = source;
+}

@@ -5,7 +5,20 @@ on:
 permissions:
   contents: write
 jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: session-browser
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: xvfb-run -a npm run smoke
   windows:
+    needs: smoke
     runs-on: windows-latest
     defaults:
       run:
