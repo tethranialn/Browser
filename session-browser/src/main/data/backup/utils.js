@@ -6,7 +6,7 @@ const DEFAULT_MAX_FILE_BYTES = 600 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_BYTES = 600 * 1024 * 1024;
 
 const TRANSIENT_DIRECTORIES = new Set([
-  "cache", "code cache", "gpucache", "dawncache", "grshadercache", "shadercache", "crashpad"
+  "service worker", "dawngraphitecache", "dawnwebgpucache", "cache", "code cache", "gpucache", "dawncache", "grshadercache", "shadercache", "crashpad"
 ]);
 const TRANSIENT_FILES = new Set([
   "lock", "lockfile", "singletonlock", "singletoncookie", "singletonsock", "devtoolsactiveport"

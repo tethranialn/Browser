@@ -67,6 +67,7 @@ ctx.applyPendingBackupExport = async function applyPendingBackupExport() {
     const failedPath = `${ctx.PENDING_BACKUP_EXPORT_FILE}.failed`;
     try { fs.rmSync(failedPath, { force: true }); fs.renameSync(ctx.PENDING_BACKUP_EXPORT_FILE, failedPath); } catch {}
     ctx.pendingStartupNotices.push(`Не удалось создать резервную копию. Исходные данные не удалены. Причина: ${error.message}`);
+    ctx.logError("backup-export", error);
     console.error(`[PSB backup export] ${error.stack || error.message}`);
   }
 };

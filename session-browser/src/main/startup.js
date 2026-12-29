@@ -340,7 +340,9 @@ app.on("before-quit", event => {
     }
 
     if (restartMode) {
-      try { app.relaunch(); }
+      // The portable and AppImage builds run from a temporary folder that disappears on exit.
+      const launcher = process.env.PORTABLE_EXECUTABLE_FILE || process.env.APPIMAGE;
+      try { app.relaunch(launcher ? { execPath: launcher, args: process.argv.slice(1) } : undefined); }
       catch (error) {
         ctx.cancelScheduledBackupRestart(error);
         return;

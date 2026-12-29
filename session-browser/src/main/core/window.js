@@ -93,9 +93,9 @@ ctx.createWindow = function createWindow() {
   });
   ctx.mainWindow.loadFile(path.join(ctx.srcDir, "index.html"));
   ctx.mainWindow.webContents.once("did-finish-load", () => {
-    for (const notice of ctx.pendingStartupNotices.splice(0)) {
-      ctx.mainWindow.webContents.send("app:toast", notice);
-    }
+    // A dialog, not a toast: the web page covers the toast and the result goes unnoticed.
+    const notices = ctx.pendingStartupNotices.splice(0);
+    if (notices.length) dialog.showMessageBox(ctx.mainWindow, { type: "info", title: "{session::browser}", message: notices.join("\n\n"), noLink: true });
     if (ctx.storageRecoveryWarnings.length) {
       const english = ctx.state.settings?.language === "en";
       const details = ctx.storageRecoveryWarnings.join("\n\n");

@@ -11,6 +11,7 @@ const { nativeImage, net, clipboard,
 } = require("electron");
 const { collectCookies, applyCookies } = require("../../sessions/cookie-transfer");
 const fs = require("node:fs");
+const path = require("node:path");
 const {
   atomicWriteFileSync,
   readJsonWithBackup,
@@ -83,6 +84,19 @@ ipcMain.handle("backup:export", async (event, selection = {}) => {
     const selectedGroupCount = ctx.state.groups.filter(group => groupIds.includes(group.id)).length;
     const selectedTabCount = ctx.state.groups.reduce((sum, group) => sum + (group.tabs || []).filter(tab => !tab.anonymous && tabIds.includes(tab.id)).length, 0);
     const selectedAccountCount = ctx.accounts.filter(account => accountIds.includes(account.id)).length;
+    // Only Chromium profile files need the browser to be closed before they are copied.
+    if (!normalizedSelection.includeSessionData) {
+      try {
+        await ctx.createBackupArchive(path.resolve(destinationPath), credentials.password, normalizedSelection);
+      } catch (error) {
+        ctx.logError("backup-export", error);
+        await ctx.notify(english ? "Backup was not created" : "Копия не создана", error.message);
+        throw error;
+      }
+      await ctx.notify(english ? "Backup created" : "Резервная копия создана", destinationPath);
+      return true;
+    }
+
     const confirmation = await ctx.showInternalDialog({
       title: english ? "Restart to create a complete backup" : "Перезапуск для создания полной копии",
       message: english
