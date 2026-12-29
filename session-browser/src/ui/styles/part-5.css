@@ -231,3 +231,15 @@ body.start-page-open .tab-chip.active { opacity: .6; }
 /* Three or more choices stack in one column instead of wrapping unevenly. */
 .dialog-actions:has(> :nth-child(3)) { flex-direction: column; align-items: stretch; }
 .widget-file { display: block; width: 100%; border: 0; background: none; color: inherit; padding: 2px 0; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+
+/* motion and glass */
+.motion-source { opacity: .35; }
+.motion-ghost { z-index: 50; }
+body:not(.no-animations) .app-page:not([hidden]) > * { animation: motion-in .2s ease both; }
+@keyframes motion-in { from { opacity: 0; translate: 0 6px; } }
+body.glass .app-dialog, body.glass .widget, body.glass .player-bar, body.glass .side-strip, body.glass .find-bar {
+  background-color: color-mix(in srgb, #1b1f2a 55%, transparent) !important; backdrop-filter: blur(14px) saturate(1.4);
+}
+body.glass .app-header { backdrop-filter: blur(14px); }
+@media (prefers-reduced-motion: reduce) { .app-page > * { animation: none !important; } }
+.tabs.locked .tab-chip { flex: 0 0 var(--locked-width) !important; }

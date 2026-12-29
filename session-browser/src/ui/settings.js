@@ -63,6 +63,7 @@ async function settingsManager() {
         { name: "uiFont", label: "Шрифт", type: "select", value: current.uiFont || "", options: ["", "Arial", "Verdana", "Tahoma", "Georgia", "Consolas"].map(value => ({ value, label: value || "Segoe UI" })) },
         { name: "uiFontSize", label: "Размер текста (11–18)", type: "number", value: current.uiFontSize || 13 },
         { name: "animations", label: "Анимации и эффекты", type: "checkbox", value: current.animations !== false },
+        { name: "glass", label: "Эффект стекла", type: "checkbox", value: Boolean(current.glass) },
         { name: "tabOutline", label: "Обводка вкладок и групп", type: "checkbox", value: current.tabOutline !== false }
       ] },
       { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"], ["accountsButton", "Менеджер аккаунтов"], ["allTabsButton", "Все группы и вкладки"]]
@@ -71,7 +72,6 @@ async function settingsManager() {
         { name: "sidebarEnabled", label: "Боковая панель с мессенджерами и музыкой", type: "checkbox", value: current.sidebarEnabled !== false },
         { name: "playerEnabled", label: "Плеер под адресной строкой", type: "checkbox", value: current.playerEnabled !== false },
         { name: "playerYoutube", label: "Показывать плеер для YouTube", type: "checkbox", value: current.playerYoutube !== false },
-        { name: "animations", label: "Анимации интерфейса", type: "checkbox", value: current.animations !== false },
         { name: "showWidgets", label: "Виджеты на стартовой странице", type: "checkbox", value: current.showWidgets !== false }
       ] },
       { title: "Часы и вход на сайты", fields: [
@@ -223,6 +223,7 @@ function applyTheme() {
     if (button) button.hidden = Boolean(settings.hiddenButtons?.includes(id));
   }
   document.body.classList.toggle("no-animations", settings.animations === false);
+  document.body.classList.toggle("glass", Boolean(settings.glass));
   drawBattery();
   applyPanelLayout();
   translateDom(document.body);
