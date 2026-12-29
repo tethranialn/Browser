@@ -67,6 +67,8 @@ contextBridge.exposeInMainWorld("browserAPI", {
   weather: () => ipcRenderer.invoke("weather"),
   importBookmarks: () => ipcRenderer.invoke("bookmarks:import"),
   tabIcon: tabId => ipcRenderer.invoke("tab:icon", tabId),
+  appVersion: () => ipcRenderer.invoke("app:version"),
+  aiStyle: () => ipcRenderer.invoke("ai:style"),
   sidebar: payload => ipcRenderer.invoke("sidebar", payload),
   player: (action, value) => ipcRenderer.invoke("player", action, value),
   recentHistory: () => ipcRenderer.invoke("history:recent"),

@@ -95,7 +95,7 @@ ctx.emitTabStatus = function emitTabStatus(tabId, patch) {
   if (!found) return;
   Object.assign(found.tab, patch);
   // Loading indicators and transient errors are UI state; persist only the URL.
-  if (Object.prototype.hasOwnProperty.call(patch, "currentUrl")) ctx.saveState();
+  if (Object.prototype.hasOwnProperty.call(patch, "currentUrl")) ctx.saveStateSoon();
   ctx.emitStateSoon();
 };
 
@@ -188,7 +188,7 @@ ctx.createView = function createView(tab) {
     view.webContents.setZoomFactor(saved || ctx.state.settings.zoom || 1);
     ctx.tabActivity.set(tab.id, Date.now());
     const current = ctx.findTab(tab.id);
-    if (current && updateAutomaticTabTitle(current.tab, current.group.type, fallbackTabTitle(url))) ctx.saveState();
+    if (current && updateAutomaticTabTitle(current.tab, current.group.type, fallbackTabTitle(url))) ctx.saveStateSoon();
     ctx.emitTabStatus(tab.id, { currentUrl: url, loading: false });
   });
   view.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -206,7 +206,7 @@ ctx.createView = function createView(tab) {
   });
   view.webContents.on("page-title-updated", (_event, title) => {
     const current = ctx.findTab(tab.id);
-    if (current && updateAutomaticTabTitle(current.tab, current.group.type, title)) ctx.saveState();
+    if (current && updateAutomaticTabTitle(current.tab, current.group.type, title)) ctx.saveStateSoon();
     ctx.emitTabStatus(tab.id, { pageTitle: title });
   });
   view.webContents.on("page-favicon-updated", async (_event, icons) => {
@@ -492,6 +492,13 @@ ipcMain.handle("tab:activate", async (event, { tabId }) => {
   return ctx.activateTab(tabId);
 });
 
+function memoryLabel(tabId) {
+  const contents = ctx.getLiveWebContents(ctx.views.get(tabId));
+  if (!contents) return "Память: вкладка приостановлена";
+  const metric = app.getAppMetrics().find(item => item.pid === contents.getOSProcessId());
+  return metric ? `Память: около ${Math.round(metric.memory.workingSetSize / 1024)} МБ` : "Память: нет данных";
+}
+
 ipcMain.handle("tab:close", async (event, { tabId }) => {
   ctx.assertTrustedSender(event);
   const found = ctx.findTab(tabId);
@@ -661,6 +668,7 @@ ipcMain.handle("tab:flags-menu", (event, tabId) => {
     { label: ctx.views.has(tabId) ? "Приостановить" : "Возобновить", click: ctx.sendCommand(`tabui:suspend:${tabId}`) },
     { label: "Удалить вкладку и сессию", click: ctx.sendCommand(`tabui:delete:${tabId}`) },
     { type: "separator" },
+    { label: memoryLabel(tabId), enabled: false },
     { label: tab.pinned ? "Открепить вкладку" : "Закрепить вкладку", click: () => ctx.toggleTabFlag(tabId, "pinned") },
     { label: tab.muted ? "Включить звук" : "Выключить звук", click: () => ctx.toggleTabFlag(tabId, "muted") },
     { label: "Видео в плавающем окне", enabled: ctx.views.has(tabId), click: () => ctx.pictureInPicture(ctx.getLiveWebContents(ctx.views.get(tabId))) },

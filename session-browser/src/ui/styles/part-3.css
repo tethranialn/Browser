@@ -11,7 +11,7 @@
   border-left: 1px solid var(--line);
   -webkit-app-region: no-drag;
 }
-.header-actions .icon-button { width: 31px; height: 30px; border-radius: 7px; font-size: 15px; }
+.header-actions .icon-button { width: 31px; height: 30px; border-radius: 7px; font-size: calc(15px * var(--ui-scale, 1)); }
 .window-controls { display: flex; align-items: stretch; gap: 0; margin-left: 5px; -webkit-app-region: no-drag; }
 .window-control {
   width: 42px;
@@ -22,7 +22,7 @@
   background: transparent;
   color: #c4cad4;
   font-family: "Segoe UI", Arial, sans-serif;
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale, 1));
   line-height: 1;
   -webkit-app-region: no-drag;
 }
@@ -41,7 +41,7 @@
 }
 .tab-chip .tab-name { max-width: var(--tab-name-width); }
 .tab-chip.anonymous-tab { border-style: dashed; }
-.tab-chip .anonymous-dot { width: auto; height: auto; background: transparent; color: #b8a2ff; font-size: 14px; }
+.tab-chip .anonymous-dot { width: auto; height: auto; background: transparent; color: #b8a2ff; font-size: calc(14px * var(--ui-scale, 1)); }
 .private-mode-badge {
   display: inline-flex;
   align-self: flex-start;
@@ -51,7 +51,7 @@
   border-radius: 4px;
   background: rgba(130, 102, 182, .18);
   color: #d3c4ff;
-  font-size: 8px;
+  font-size: calc(8px * var(--ui-scale, 1));
   line-height: 1.2;
   letter-spacing: .03em;
 }
@@ -91,7 +91,7 @@ body.chrome-collapsed .app-header { height: 130px; }
 
 /* Searchable all-tabs overview for large workspaces. */
 .overview-header { gap: 12px; flex-wrap: wrap; }
-.overview-count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.overview-count { margin-left: auto; color: var(--muted); font-size: calc(12px * var(--ui-scale, 1)); white-space: nowrap; }
 .overview-toolbar { padding: 10px 20px 0; }
 .overview-search {
   width: 100%; max-width: 720px; min-height: 40px; padding: 9px 13px;
@@ -100,7 +100,7 @@ body.chrome-collapsed .app-header { height: 130px; }
 .overview-group[hidden], .overview-tab[hidden] { display: none !important; }
 .overview-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; }
 .overview-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overview-tab-meta { color: var(--muted); font-size: 11px; }
+.overview-tab-meta { color: var(--muted); font-size: calc(11px * var(--ui-scale, 1)); }
 .overview-tab-private { border-style: dashed; }
 .overview-no-results { padding: 24px; color: var(--muted); text-align: center; }
 @media (max-width: 780px) {

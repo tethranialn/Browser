@@ -197,9 +197,17 @@ ipcMain.handle("window:close", event => {
   ctx.mainWindow?.close();
 });
 
+// The assistant lives in its own view, so the chosen colours and font are passed to it as CSS.
+ipcMain.handle("ai:style", async event => {
+  ctx.assertTrustedSender(event);
+  const s = ctx.state.settings;
+  const colors = s.customColors ? `--bg:${s.panelColor};--card:${s.buttonColor};--line:${s.lineColor};--text:${s.textColor};` : "";
+  await ctx.assistant?.style(`:root:root{${colors}--accent:${s.uiColor};--ui-scale:${(s.uiFontSize || 13) / 13}}${s.uiFont ? `body{font-family:"${s.uiFont}",system-ui}` : ""}`);
+});
 ipcMain.handle("app:open-author-link", async (event, target) => {
   ctx.assertTrustedSender(event);
-  const allowed = { tetrania: "https://t.me/tetrania", shitrania: "https://t.me/shitrania" };
+  const allowed = { tetrania: "https://t.me/tetrania", shitrania: "https://t.me/shitrania",
+    repoElectron: "https://github.com/tethranialn/Browser", repoRust: "https://github.com/tethranialn/Session-Browser-Rust" };
   if (!allowed[target]) throw new Error("Недопустимая ссылка.");
   await shell.openExternal(allowed[target]);
   return true;

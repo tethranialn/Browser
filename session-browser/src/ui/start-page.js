@@ -38,6 +38,48 @@ async function removeStartTile(type, id) {
   if (!els.appPage.hidden && document.body.classList.contains("start-page-open")) renderStartPageTiles();
 }
 
+const WIDGETS = [["calendar", "Календарь"], ["weather", "Погода"], ["downloads", "Загрузки"], ["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"], ["clock", "Часы"], ["decor", "Декоративная плитка"]];
+const widgetShown = id => state.settings?.showWidgets !== false && !state.settings?.hiddenWidgets?.includes(id) && (id !== "weather" || Boolean(state.settings?.weatherCity));
+
+async function askWeatherCity() {
+  const answer = await showModalDialog({ title: "Город для погоды", message: "Название города отправляется сервису Open-Meteo.",
+    fields: [{ name: "city", label: "Город", value: state.settings?.weatherCity || "" }],
+    buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "save", primary: true }] });
+  return String(answer?.city || "").trim();
+}
+
+async function setWidget(id, visible) {
+  const patch = {};
+  if (visible && id === "weather") {
+    patch.weatherCity = await askWeatherCity();
+    if (!patch.weatherCity) return;
+  }
+  // While widgets were switched off as a whole, adding one must not bring back all the others.
+  const hidden = new Set(state.settings?.showWidgets === false ? WIDGETS.map(([key]) => key) : state.settings?.hiddenWidgets || []);
+  if (visible) hidden.delete(id); else hidden.add(id);
+  state = await api.updateSettings({ ...patch, hiddenWidgets: [...hidden], showWidgets: true });
+  await openStartPage();
+}
+
+async function showWidgetMenu(id) {
+  const result = await showModalDialog({ title: WIDGETS.find(([key]) => key === id)?.[1] || "Виджет", buttons: [
+    ...(id === "weather" ? [{ label: "Изменить город", value: "city" }] : []),
+    { label: "Убрать виджет", value: "remove", danger: true, primary: true },
+    { label: "Отмена", value: null }
+  ] });
+  if (result === "remove") await setWidget(id, false);
+  if (result === "city") await setWidget(id, true);
+}
+
+async function showAddWidgetMenu() {
+  const missing = WIDGETS.filter(([id]) => !widgetShown(id));
+  if (!missing.length) return showToast("Все виджеты уже добавлены.");
+  const result = await showModalDialog({ title: "Добавить виджет", buttons: [
+    ...missing.map(([value, label]) => ({ value, label })), { label: "Отмена", value: null }
+  ] });
+  if (result) await setWidget(result, true);
+}
+
 async function showStartPageMenu(tile = null) {
   if (tile) {
     const result = await showModalDialog({
@@ -51,13 +93,15 @@ async function showStartPageMenu(tile = null) {
     return;
   }
   const result = await showModalDialog({
-    title: "Добавить плитку",
+    title: "Добавить на страницу",
     buttons: [
       { label: "Добавить группу", value: "group", primary: true },
       { label: "Добавить вкладку", value: "tab" },
+      { label: "Добавить виджет", value: "widget" },
       { label: "Отмена", value: null }
     ]
   });
+  if (result === "widget") return showAddWidgetMenu();
   if (result === "group") {
     const options = state.groups.map(group => ({ value: group.id, label: group.name }));
     if (!options.length) return showToast("Сначала создайте группу.");
@@ -122,6 +166,7 @@ function renderStartPageTiles() {
     });
     card.addEventListener("pointerup", event => {
       if (!drag || drag.id !== event.pointerId) return;
+      avoidOverlap(card);
       const x = Math.round(parseFloat(card.style.left) || 0), y = Math.round(parseFloat(card.style.top) || 0); drag = null;
       if (state.settings?.saveStartTilesPosition) {
         const updated = currentStartTiles().map(item => startTileKey(item) === startTileKey(tile) ? { ...item, x, y } : item);
@@ -184,7 +229,7 @@ async function openStartPage() {
   header.prepend(back);
   const content = document.createElement("div"); content.className = "app-page-content start-page-content";
   const overviewButton = document.createElement("button"); overviewButton.className = "app-page-button start-overview-button"; overviewButton.textContent = "Все группы и вкладки";
-  overviewButton.addEventListener("click", () => { closeStartPage(); openAllTabsOverview(); });
+  overviewButton.addEventListener("click", () => run(openAllTabsOverview));
   overviewButton.hidden = Boolean(state.settings?.hiddenButtons?.includes("allTabsButton"));
   const clockBlock = document.createElement("section"); clockBlock.className = "start-clock-block";
   const clock = document.createElement("div"); clock.className = "start-clock";
@@ -212,7 +257,8 @@ async function openStartPage() {
   page.hidden = false;
   document.body.classList.add("start-page-open");
   placeStartPage();
-  startChip.hidden = false;
+  saveStartTab({ open: true });
+  placeStartTab();
   startChip.classList.add("active");
   back.addEventListener("click", closeStartPage);
   const updateClock = () => {
@@ -244,11 +290,24 @@ async function addWidgets(page) {
     }
     return table;
   };
-  const card = (id, title, child) => { if (state.settings?.hiddenWidgets?.includes(id)) return; const box = make("div", "widget"); box.append(make("b", "", title), child); grid.append(box); };
+  const card = (id, title, child) => {
+    if (!widgetShown(id)) return;
+    const box = make("div", "widget");
+    box.dataset.widget = id;
+    box.append(make("b", "", title), child);
+    box.addEventListener("contextmenu", event => { event.preventDefault(); run(() => showWidgetMenu(id)); });
+    grid.append(box);
+  };
   const note = make("textarea", "widget-note");
   note.value = state.settings?.note || ""; note.placeholder = "Заметка…";
   note.addEventListener("change", () => run(async () => { state = await api.updateSettings({ note: note.value.slice(0, 2000) }); }));
   card("calendar", "Календарь", monthView());
+  const time = make("div", "widget-clock");
+  const tick = () => { time.textContent = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); };
+  tick();
+  const timer = setInterval(() => (grid.isConnected ? tick() : clearInterval(timer)), 5000);
+  card("clock", "Часы", time);
+  card("decor", "✦", make("div", "widget-decor"));
   if (state.settings?.weatherCity) {
     const report = make("div", "", "…");
     card("weather", "Погода", report);
@@ -281,6 +340,25 @@ function placeStartPage() {
   els.appPage.style.inset = `${box.top}px ${innerWidth - box.right}px ${innerHeight - box.bottom}px ${box.left}px`;
 }
 
+const START_ITEMS = ".widget, .start-tile, .start-clock-block, .start-search, .start-overview-button";
+function avoidOverlap(node) {
+  const area = node.parentElement.getBoundingClientRect();
+  const width = node.offsetWidth, height = node.offsetHeight;
+  const taken = [...els.appPage.querySelectorAll(START_ITEMS)]
+    .filter(item => item !== node && item.offsetParent && (!item.classList.contains("widget") || item.dataset.placed))
+    .map(item => item.getBoundingClientRect())
+    .map(box => ({ left: box.left - area.left, top: box.top - area.top, right: box.right - area.left, bottom: box.bottom - area.top }));
+  const free = (left, top) => taken.every(box => left + width <= box.left || left >= box.right || top + height <= box.top || top >= box.bottom);
+  const x = node.offsetLeft, y = node.offsetTop;
+  if (free(x, y)) return;
+  let best = null;
+  for (let left = 0; left <= area.width - width; left += 20) for (let top = 0; top <= area.height - height; top += 20) {
+    const distance = (left - x) ** 2 + (top - y) ** 2;
+    if ((!best || distance < best.distance) && free(left, top)) best = { left, top, distance };
+  }
+  if (best) { node.style.left = `${best.left}px`; node.style.top = `${best.top}px`; }
+}
+
 function floatWidgets() {
   const widgets = els.appPage.querySelectorAll(".widget");
   widgets.forEach((widget, index) => {
@@ -292,22 +370,31 @@ function floatWidgets() {
     const move = (x, y) => { widget.style.left = `${clamp(x, area.clientWidth - widget.offsetWidth)}px`; widget.style.top = `${clamp(y, area.clientHeight - widget.offsetHeight)}px`; };
     const settle = (x, y) => {
       move(x, y);
-      const others = [...widgets].slice(0).filter(item => item !== widget && item.dataset.placed);
-      const free = (left, top) => others.every(item => left + widget.offsetWidth <= item.offsetLeft || left >= item.offsetLeft + item.offsetWidth
-        || top + widget.offsetHeight <= item.offsetTop || top >= item.offsetTop + item.offsetHeight);
-      const startX = widget.offsetLeft, startY = widget.offsetTop;
-      if (!free(startX, startY)) {
-        let best = null;
-        for (let left = 0; left <= area.clientWidth - widget.offsetWidth; left += 20) for (let top = 0; top <= area.clientHeight - widget.offsetHeight; top += 20) {
-          const distance = (left - startX) ** 2 + (top - startY) ** 2;
-          if ((!best || distance < best.distance) && free(left, top)) best = { left, top, distance };
-        }
-        if (best) move(best.left, best.top);
-      }
+      avoidOverlap(widget);
       widget.dataset.placed = "1";
     };
     const calendar = Boolean(widget.querySelector(".calendar"));
     const side = [...widgets].filter(item => !item.querySelector(".calendar"));
+    const sizeKey = `widget-size:${widget.dataset.widget}`;
+    try {
+      const size = JSON.parse(localStorage.getItem(sizeKey));
+      if (size) Object.assign(widget.style, { width: `${size.width}px`, height: `${size.height}px`, maxHeight: "none" });
+    } catch {}
+    let resizing = false;
+    widget.addEventListener("pointerdown", event => {
+      const box = widget.getBoundingClientRect();
+      resizing = event.clientX > box.right - 18 && event.clientY > box.bottom - 18;
+      if (resizing) widget.style.maxHeight = "none";
+    });
+    widget.addEventListener("pointerup", () => {
+      if (!resizing) return;
+      resizing = false;
+      avoidOverlap(widget);
+      try {
+        localStorage.setItem(sizeKey, JSON.stringify({ width: widget.offsetWidth, height: widget.offsetHeight }));
+        localStorage.setItem(key, JSON.stringify({ x: widget.offsetLeft, y: widget.offsetTop }));
+      } catch {}
+    });
     widget.reposition = () => {
       try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
       settle(saved?.x ?? (calendar ? 190 : area.clientWidth - 244),
@@ -316,7 +403,8 @@ function floatWidgets() {
     widget.reposition();
     let drag = null;
     widget.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || event.target.closest("textarea")) return;
+      const box = widget.getBoundingClientRect();
+      if (event.button !== 0 || event.target.closest("textarea") || (event.clientX > box.right - 18 && event.clientY > box.bottom - 18)) return;
       drag = { x: event.clientX - widget.offsetLeft, y: event.clientY - widget.offsetTop };
       widget.setPointerCapture(event.pointerId);
     });

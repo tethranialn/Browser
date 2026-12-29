@@ -381,14 +381,20 @@ async function askConfirm(title, message, danger = false) {
 }
 
 async function aboutDialog() {
+  const version = await api.appVersion();
+  const english = state.settings?.language === "en";
   const result = await showDialog({
     title: "О браузере",
     pageClass: "about-page",
-    message: "{session::browser}\nВерсия 0.29.0\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта",
-    sections: [{ className: "about-links", title: "Telegram", layout: "vertical", buttons: [
+    message: english ? `{session::browser}\nVersion ${version}\nAuthor: tethranialn\n\nMade with the help of artificial intelligence`
+      : `{session::browser}\nВерсия ${version}\nАвтор: tethranialn\n\nСоздано с использованием искусственного интеллекта`,
+    sections: [{ className: "about-links", title: "GitHub", layout: "vertical", buttons: [
+      { label: "Electron-версия", value: "repoElectron" },
+      { label: "Rust-версия (альфа)", value: "repoRust" }
+    ] }, { className: "about-links", title: "Telegram", layout: "vertical", buttons: [
       { label: "tetrania — канал с творчеством", value: "tetrania" },
       { label: "shitrania — личный telegram-канал, щитпост", value: "shitrania" }
     ] }]
   });
-  if (result === "tetrania" || result === "shitrania") await api.openAuthorLink(result);
+  if (["tetrania", "shitrania", "repoElectron", "repoRust"].includes(result)) await api.openAuthorLink(result);
 }
