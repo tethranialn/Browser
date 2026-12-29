@@ -54,5 +54,6 @@ ipcMain.handle("settings:update", (event, patch) => {
   return ctx.safeStateForRenderer();
 });
 
+ipcMain.handle("app:version", event => { ctx.assertTrustedSender(event); return app.getVersion(); });
 ipcMain.handle("app:check-updates", event => { ctx.assertTrustedSender(event); return ctx.checkUpdates(); });
 };

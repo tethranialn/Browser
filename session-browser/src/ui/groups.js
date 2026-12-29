@@ -236,6 +236,7 @@ async function groupCommand(action, groupId) {
 }
 
 function placeStripGroups() {
+  placeStartTab();
   for (const [groupId, before] of Object.entries(stripPositions())) {
     const label = els.tabs.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
     const target = els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);

@@ -101,12 +101,22 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
   }
 
   let offset = { x: 0, y: 0 };
+  let styleCss = "", styleKey = null;
+  async function style(css = styleCss) {
+    styleCss = css;
+    if (!view || view.webContents.isDestroyed() || view.webContents.isLoading()) return;
+    if (styleKey) await view.webContents.removeInsertedCSS(styleKey).catch(() => {});
+    styleKey = css ? await view.webContents.insertCSS(css).catch(() => null) : null;
+  }
+
   function layout(pageVisible) {
     const win = getWindow();
     if (!win || win.isDestroyed()) return;
     if (!open || !pageVisible) { if (view && win.contentView.children.includes(view)) win.contentView.removeChildView(view); return; }
     if (!view) {
       view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "../../../preload/ai-preload.js"), sandbox: true, contextIsolation: true } });
+      view.webContents.on("dom-ready", () => { styleKey = null; setImmediate(() => style()); });
+      view.webContents.on("did-stop-loading", () => style());
       view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       view.webContents.on("will-navigate", event => event.preventDefault());
       view.webContents.loadFile(path.join(__dirname, "../../../ui/ai/ai.html"));
@@ -208,7 +218,7 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
   });
   own("ai:close", () => { stop(); open = false; layout(false); });
 
-  return { layout, enabled: () => status().enabled, toggle(force) { open = force ?? !open; layout(true); } };
+  return { layout, style, enabled: () => status().enabled, toggle(force) { open = force ?? !open; layout(true); } };
 }
 
 module.exports = { setupAi };

@@ -43,7 +43,7 @@ const en = {
   "tetrania — канал с творчеством": "tetrania — creative channel",
   "shitrania — личный telegram-канал, щитпост": "shitrania — personal telegram channel, shitposting",
   "создано с использованием искусственного интеллекта": "created with the help of artificial intelligence",
-  "версия 0.25.0": "version 0.25.0", "автор: tethranialn": "author: tethranialn",
+  "автор: tethranialn": "author: tethranialn",
   "язык интерфейса": "interface language", "русский": "russian", "английский": "english",
   "переименовать группу": "rename group", "управление вкладками": "tab management", "закрыть все вкладки": "close all tabs",
   "удалить все вкладки": "delete all tabs", "удалить группу": "delete group", "основное": "general",
@@ -69,7 +69,6 @@ const en = {
   "будет очищен только кэш сайтов. cookies, авторизации, аккаунты и настройки останутся.": "only website cache will be cleared. cookies, sign-ins, accounts and settings will remain.",
   "будут удалены cookies, авторизации, local storage, indexeddb, кэш и другие данные сайтов во всех вкладках и группах. сами группы, вкладки, их названия и аккаунты в менеджере аккаунтов сохранятся. после очистки на сайтах потребуется войти заново.": "cookies, sign-ins, local storage, indexeddb, cache and other website data will be removed from all tabs and groups. groups, tabs, their names and saved accounts will remain. you will need to sign in again.",
   "произошла ошибка.": "an error occurred.", "импорт данных": "import data", "экспорт данных": "export data",
-  "{session::browser}\nверсия 0.25.0\nавтор: tethranialn\n\nсоздано с использованием искусственного интеллекта": "{session::browser}\nversion 0.25.0\nauthor: tethranialn\n\ncreated with the help of artificial intelligence",
   "обычная группа изолирует каждую вкладку. режим «обычный браузер» использует один общий профиль chromium для всех вкладок этой группы.": "a standard group isolates each tab. the ‘regular browser’ mode uses one shared chromium profile for every tab in the group.",
   "начальный сайт": "initial website", "обычный браузер (общая сессия вкладок)": "regular browser (shared tab session)",
   "поисковая система обычного браузера": "regular browser search engine", "домашняя страница": "home page",
@@ -429,9 +428,26 @@ const startChipOpen = make("button", "", "⌂ Стартовая");
 const startChipClose = make("button", "", "×");
 startChipClose.title = "Закрыть стартовую страницу";
 startChip.append(startChipOpen, startChipClose);
-els.tabs.before(startChip);
+startChip.draggable = true;
+startChip.addEventListener("dragstart", event => event.dataTransfer.setData("text/start-tab", "1"));
+const startTab = () => { try { return JSON.parse(localStorage.getItem("start-tab")) || {}; } catch { return {}; } };
+const saveStartTab = patch => { try { localStorage.setItem("start-tab", JSON.stringify({ ...startTab(), ...patch })); } catch {} };
+function placeStartTab() {
+  const { before, open } = startTab();
+  startChip.hidden = !open;
+  const target = before && els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
+  if (target) target.before(startChip); else els.tabs.append(startChip);
+}
+els.tabs.addEventListener("dragover", event => { if (event.dataTransfer.types.includes("text/start-tab")) event.preventDefault(); }, true);
+els.tabs.addEventListener("drop", event => {
+  if (!event.dataTransfer.types.includes("text/start-tab")) return;
+  event.preventDefault(); event.stopPropagation();
+  saveStartTab({ before: event.target.closest("[data-tab-id]")?.dataset.tabId || null });
+  render();
+}, true);
+placeStartTab();
 startChipOpen.addEventListener("click", () => { if (!document.body.classList.contains("start-page-open")) run(openStartPage); });
-startChipClose.addEventListener("click", () => { startChip.hidden = true; startTabKept = false; if (document.body.classList.contains("start-page-open")) closeStartPage(); });
+startChipClose.addEventListener("click", () => { saveStartTab({ open: false }); startChip.hidden = true; startTabKept = false; if (document.body.classList.contains("start-page-open")) closeStartPage(); });
 document.querySelector(".app-header").addEventListener("click", event => {
   if (document.body.classList.contains("start-page-open") && !event.target.closest(".start-chip")) closeStartPage();
 }, true);

@@ -42,10 +42,10 @@ ctx.DEFAULT_SETTINGS = {
   panelPosition: "top", hidePanelOnStartup: false,
   design: "new", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
   showClock: true, showClockSeconds: false, showBattery: false, checkUpdatesOnStart: true,
-  customColors: false, bgColor: "#111318", topBarColor: "#0f1116", panelColor: "#171a20", buttonColor: "#282e39", textColor: "#edf0f5", mutedColor: "#929baa", lineColor: "#303641", gradientFrom: "#1b1f3a", gradientTo: "#6b4fa0", hiddenWidgets: [],
+  customColors: false, bgColor: "#111318", topBarColor: "#0f1116", panelColor: "#171a20", buttonColor: "#282e39", textColor: "#edf0f5", mutedColor: "#929baa", lineColor: "#303641", gradientFrom: "#1b1f3a", gradientTo: "#6b4fa0",
   uiFont: "", uiFontSize: 13, tabOutline: true, animations: true, hiddenButtons: [], keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
-  openStartPageOnStartup: true, weatherCity: "", sidePanelWidth: 380, splitRatio: 0.5, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
+  openStartPageOnStartup: true, weatherCity: "", hiddenWidgets: ["calendar", "weather", "downloads", "note", "recent", "groups", "quote", "clock", "decor"], widgetsVersion: 2, sidePanelWidth: 380, splitRatio: 0.5, panelWidth: 210, groupNameMaxLength: 24, tabNameMaxLength: 26
 };
 ctx.state = { groups: [], activeGroupId: null, activeTabId: null, settings: { ...ctx.DEFAULT_SETTINGS }, permissions: {} };
 ctx.accounts = [];

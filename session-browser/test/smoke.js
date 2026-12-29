@@ -12,7 +12,6 @@ const { _electron } = require("playwright-core");
     await page.waitForTimeout(3000);
     await page.click("#startPage");
     await page.waitForSelector(".start-search");
-    await page.waitForSelector(".widget");
     await page.click(".tab-chip");
     await page.click("#settingsButton");
     await page.waitForSelector(".settings-category-button");

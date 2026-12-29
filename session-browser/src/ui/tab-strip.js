@@ -145,7 +145,7 @@ function render() {
       chip.addEventListener("drop", event => {
         event.preventDefault();
         const fromId = event.dataTransfer.getData("text/tab-id");
-        if (fromId && fromId !== tab.id) reorderTabs(group, fromId, tab.id);
+        if (fromId && fromId !== tab.id) reorderTabs(current, fromId, tab.id);
       });
       if (grouped) { chip.classList.add("grouped-tab"); chip.style.setProperty("--group-color", current.color || "#64748b"); }
       els.tabs.append(chip);
@@ -238,7 +238,13 @@ async function createTab() {
   });
 }
 
+let overviewFromStart = false;
 async function openAllTabsOverview() {
+  const classes = document.body.classList;
+  if (!els.appPage.classList.contains("tabs-overview-page") || els.appPage.hidden) {
+    overviewFromStart = classes.contains("start-page-open") && !classes.contains("internal-page-open");
+  }
+  if (classes.contains("start-page-open")) closeStartPage();
   if (startPageClockTimer) clearInterval(startPageClockTimer);
   startPageClockTimer = null;
   const english = state.settings?.language === "en";
@@ -348,8 +354,11 @@ async function openAllTabsOverview() {
     noResults.hidden = visibleSections > 0;
   });
   page.append(header, toolbar, content); page.hidden = false;
-  document.body.classList.add("internal-page-open", "start-page-open");
-  back.addEventListener("click", () => openStartPage());
+  document.body.classList.add("internal-page-open");
+  back.addEventListener("click", () => {
+    closeStartPage();
+    if (overviewFromStart) run(openStartPage);
+  });
   const hidden = await api.setViewVisible(false).catch(() => false);
   if (!hidden) { closeStartPage(); showToast("Не удалось открыть обзор вкладок."); return; }
   updateClock(); startPageClockTimer = setInterval(updateClock, 1000);

@@ -18,6 +18,14 @@ async function drawSideStrip(payload = { action: "list" }) {
   sideStrip.replaceChildren(...sites.map(site => {
     const button = make("button", `side-item${site.open ? " active" : ""}`, site.icon ? "" : site.name.replace(/^www\./, "").slice(0, 1).toUpperCase());
     button.title = site.name;
+    button.draggable = true;
+    button.addEventListener("dragstart", event => event.dataTransfer.setData("text/side-site", site.url));
+    button.addEventListener("dragover", event => { if (event.dataTransfer.types.includes("text/side-site")) event.preventDefault(); });
+    button.addEventListener("drop", event => {
+      event.preventDefault();
+      const url = event.dataTransfer.getData("text/side-site");
+      if (url) run(() => drawSideStrip({ action: "move", url, before: site.url }));
+    });
     if (site.icon) { const image = make("img", "side-icon"); image.src = site.icon; image.alt = ""; button.append(image); }
     button.addEventListener("contextmenu", event => { event.preventDefault(); run(() => drawSideStrip({ action: "menu", url: site.url })); });
     button.addEventListener("click", () => run(() => drawSideStrip({ action: "toggle", url: site.url })));
@@ -25,6 +33,11 @@ async function drawSideStrip(payload = { action: "list" }) {
   }));
   const plus = make("button", "side-item", "+");
   plus.title = "Добавить сайт";
+  plus.addEventListener("dragover", event => event.preventDefault());
+  plus.addEventListener("drop", event => {
+    const url = event.dataTransfer.getData("text/side-site");
+    if (url) run(() => drawSideStrip({ action: "move", url, before: null }));
+  });
   plus.addEventListener("click", () => run(() => drawSideStrip({ action: "add" })));
   sideStrip.append(plus);
 }

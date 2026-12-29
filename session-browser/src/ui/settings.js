@@ -65,8 +65,6 @@ async function settingsManager() {
         { name: "animations", label: "Анимации и эффекты", type: "checkbox", value: current.animations !== false },
         { name: "tabOutline", label: "Обводка вкладок и групп", type: "checkbox", value: current.tabOutline !== false }
       ] },
-      { title: "Виджеты стартовой страницы", fields: [{ name: "weatherCity", label: "Город для погоды (пусто — выключено)", value: current.weatherCity || "" }, ...[["calendar", "Календарь"], ["downloads", "Загрузки"], ["note", "Заметка"], ["recent", "Недавние страницы"], ["groups", "Мои группы"], ["quote", "Цитата дня"]]
-        .map(([id, label]) => ({ name: `nowidget_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenWidgets?.includes(id)) }))] },
       { title: "Кнопки на панели", fields: [["home", "Домой"], ["startPage", "Стартовая страница"], ["zoomButton", "Масштаб"], ["bookmarksButton", "Закладки"], ["historyButton", "История"], ["downloadsButton", "Загрузки"], ["accountsButton", "Менеджер аккаунтов"], ["allTabsButton", "Все группы и вкладки"]]
         .map(([id, label]) => ({ name: `hide_${id}`, label: `Скрыть: ${label}`, type: "checkbox", value: Boolean(current.hiddenButtons?.includes(id)) })) },
       { title: "Боковая панель, плеер, виджеты", fields: [
@@ -78,6 +76,8 @@ async function settingsManager() {
       ] },
       { title: "Часы и вход на сайты", fields: [
         { name: "showBattery", label: "Показывать заряд батареи (для ноутбука)", type: "checkbox", value: Boolean(current.showBattery) },
+        // Auto-suspend remains configured in the existing Tabs and groups section.
+
         { name: "checkUpdatesOnStart", label: "Проверять обновления при запуске", type: "checkbox", value: current.checkUpdatesOnStart !== false },
         { name: "showClock", label: "Показывать дату и время на панели", type: "checkbox", value: current.showClock !== false },
         { name: "showClockSeconds", label: "Показывать секунды", type: "checkbox", value: Boolean(current.showClockSeconds) },
@@ -215,7 +215,9 @@ function applyTheme() {
   document.body.classList.toggle("animated", settings.animations !== false);
   document.body.classList.toggle("no-outline", settings.tabOutline === false);
   root.setProperty("--ui-font", settings.uiFont || "Segoe UI");
-  root.setProperty("--ui-size", `${settings.uiFontSize || 13}px`);
+  root.setProperty("--ui-scale", String((settings.uiFontSize || 13) / 13));
+  api.aiStyle().catch(() => {});
+  applyToolbar();
   for (const id of ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton", "accountsButton", "allTabsButton"]) {
     const button = document.getElementById(id);
     if (button) button.hidden = Boolean(settings.hiddenButtons?.includes(id));

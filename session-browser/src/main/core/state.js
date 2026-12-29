@@ -44,8 +44,11 @@ ctx.normalizeSettings = function normalizeSettings(input = {}) {
     uiFontSize: Math.min(18, Math.max(11, Number(input.uiFontSize) || 13)),
     hiddenButtons: ["home", "startPage", "zoomButton", "bookmarksButton", "historyButton", "downloadsButton", "accountsButton", "allTabsButton"].filter(id => input[`hide_${id}`] ?? input.hiddenButtons?.includes(id)),
     design: ["legacy", "classic"].includes(input.design) ? "legacy" : "new",
-    hiddenWidgets: ["calendar", "downloads", "note", "recent", "groups", "quote"].filter(id => input[`nowidget_${id}`] ?? input.hiddenWidgets?.includes(id)),
-    uiColor, panelPosition: position, autoSuspendMinutes: minutes,
+    widgetsVersion: 2,
+    // Widgets introduced later stay off until the person adds them.
+    hiddenWidgets: ["calendar", "weather", "downloads", "note", "recent", "groups", "quote", "clock", "decor"]
+      .filter(id => input.hiddenWidgets?.includes(id) || (input.widgetsVersion !== 2 && (id === "clock" || id === "decor"))),
+    uiColor, panelPosition: position, autoSuspendMinutes: Math.max(1, Math.min(1440, Number(input.autoSuspendMinutes) || 30)),
     autoSuspendEnabled: input.autoSuspendEnabled === true,
     hidePanelOnStartup: input.hidePanelOnStartup === true,
     saveStartTilesPosition: input.saveStartTilesPosition !== false,
@@ -98,7 +101,18 @@ ctx.safeStateForRenderer = function safeStateForRenderer() {
   };
 };
 
+let pendingSave = null;
+ctx.saveStateSoon = function saveStateSoon() {
+  pendingSave ||= setTimeout(() => {
+    pendingSave = null;
+    try { ctx.saveState(); } catch (error) { console.error("Не удалось сохранить состояние:", error); }
+  }, 500);
+};
+app.on("before-quit", () => { if (pendingSave) ctx.saveState(); });
+
 ctx.saveState = function saveState() {
+  clearTimeout(pendingSave);
+  pendingSave = null;
   ctx.ensureStorageWritable();
   fs.mkdirSync(ctx.STATE_DIR, { recursive: true });
   const persisted = JSON.parse(JSON.stringify(ctx.state));

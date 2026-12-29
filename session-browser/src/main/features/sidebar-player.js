@@ -102,7 +102,7 @@ ipcMain.handle("wallpaper", async (event, action) => {
   return ctx.WALLPAPERS[name] || "";
 });
 
-ipcMain.handle("sidebar", async (event, { action, url }) => {
+ipcMain.handle("sidebar", async (event, { action, url, before }) => {
   ctx.assertTrustedSender(event);
   const custom = ctx.state.settings.sidebarSites || [];
   if (action === "toggle" && [...ctx.sidebar.sites.map(site => site[1]), ...custom].includes(url)) ctx.sidebar.toggle(url);
@@ -134,8 +134,19 @@ ipcMain.handle("sidebar", async (event, { action, url }) => {
       ctx.saveState();
     }
   }
+  const rank = address => { const at = (ctx.state.settings.sidebarOrder || []).indexOf(address); return at < 0 ? 1000 : at; };
   ctx.updateActiveViewBounds();
-  const all = [...ctx.sidebar.sites.filter(site => !ctx.state.settings.hiddenSites?.includes(site[1])), ...(ctx.state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])];
+  const all = [...ctx.sidebar.sites.filter(site => !ctx.state.settings.hiddenSites?.includes(site[1])), ...(ctx.state.settings.sidebarSites || []).map(site => [new URL(site).hostname, site])].sort((a, b) => rank(a[1]) - rank(b[1]));
+  if (action === "move") {
+    const order = all.map(site => site[1]);
+    if (order.includes(url) && url !== before) {
+      order.splice(order.indexOf(url), 1);
+      order.splice(order.includes(before) ? order.indexOf(before) : order.length, 0, url);
+      ctx.state.settings.sidebarOrder = order;
+      all.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]));
+      ctx.saveState();
+    }
+  }
   return Promise.all(all.map(async ([name, address]) => ({ name, url: address, open: ctx.sidebar.open === address, icon: await ctx.siteIcon(address) })));
 });
 
