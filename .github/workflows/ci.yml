@@ -41,7 +41,28 @@ jobs:
           NODE
           rm .github/patches/update-0.43.0.patch
           rm .github/workflows/apply-electron-patch.yml
-          git checkout 757f9c67e27c84e3af822b228864f194f0ed4c33 -- .github/workflows/ci.yml
+          cat > .github/workflows/ci.yml <<'RESTORE_CI'
+          name: CI
+          on:
+            push:
+              branches: ["**"]
+            pull_request:
+          permissions:
+            contents: read
+          jobs:
+            smoke:
+              runs-on: ubuntu-latest
+              defaults:
+                run:
+                  working-directory: session-browser
+              steps:
+                - uses: actions/checkout@v7
+                - uses: actions/setup-node@v7
+                  with:
+                    node-version: 24
+                - run: npm ci
+                - run: xvfb-run -a npm run smoke
+          RESTORE_CI
           git diff --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
