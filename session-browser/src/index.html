@@ -5,7 +5,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Браузер</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="ui/styles/part-1.css">
+  <link rel="stylesheet" href="ui/styles/part-2.css">
+  <link rel="stylesheet" href="ui/styles/part-3.css">
+  <link rel="stylesheet" href="ui/styles/part-4.css">
+  <link rel="stylesheet" href="ui/styles/part-5.css">
   <link rel="icon" type="image/png" href="assets/brand-mark.png">
 </head>
 <body>
@@ -73,7 +77,16 @@
 
   <section id="appPage" class="app-page" hidden aria-live="polite"></section>
   <div id="toast" class="toast" role="status"></div>
-  <script src="tab-behavior.js"></script>
-  <script src="renderer.js"></script>
+  <script src="shared/tab-behavior.js"></script>
+  <script src="ui/bookmarks.js"></script>
+  <script src="ui/common.js"></script>
+  <script src="ui/dialogs.js"></script>
+  <script src="ui/groups.js"></script>
+  <script src="ui/settings.js"></script>
+  <script src="ui/side-panel.js"></script>
+  <script src="ui/start-page.js"></script>
+  <script src="ui/tab-strip.js"></script>
+  <script src="ui/toolbar.js"></script>
+  <script src="ui/startup.js"></script>
 </body>
 </html>

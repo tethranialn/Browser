@@ -1,0 +1,246 @@
+function activeGroup() {
+  return state.groups.find(group => group.id === state.activeGroupId) || null;
+}
+
+async function groupMenu(group) {
+  const result = await showDialog({
+    title: `Настройки группы: ${group.name}`,
+    hideGroups: true,
+    fields: [
+      { name: "name", label: "Название", value: group.name },
+      ...(group.type === "normal-browser" ? [] : [{ name: "url", label: "Сайт группы", value: group.url, required: true }]),
+      { name: "homeUrl", label: "Домашняя страница", value: group.homeUrl || "" },
+      { name: "confirmTabDeletion", label: "Подтверждать удаление вкладок", type: "checkbox", value: group.confirmTabDeletion !== false },
+      ...GROUP_PERMISSIONS.map(([name, label]) => ({ name: `perm_${name}`, label: `Разрешения группы · ${label}`, type: "select",
+        value: group.permissionDefaults?.[name] || "ask",
+        options: [{ value: "ask", label: "Как в настройках браузера" }, { value: "allow", label: "Разрешить" }, { value: "deny", label: "Запретить" }] }))
+    ],
+    buttons: [
+      { label: "Сохранить настройки группы", value: "submit", primary: true },
+      { label: "Переименовать группу", value: "rename" },
+      { label: "Изменить цвет группы", value: "color" },
+      { label: "Закрыть все вкладки", value: "close" },
+      { label: "Удалить все вкладки", value: "delete-tabs", danger: true },
+      { label: "Удалить группу", value: "delete", danger: true }
+    ]
+  });
+  if (!result) return;
+  const action = typeof result === "string" ? result : result.action;
+  const values = typeof result === "object" ? (result.values || result) : {};
+  if (values.name && values.name !== group.name) await api.renameGroup({ groupId: group.id, name: values.name });
+  if (values.homeUrl !== undefined && (values.homeUrl !== (group.homeUrl || "") || (values.url ?? group.url) !== group.url)) {
+    await api.updateGroupSettings({ groupId: group.id, url: values.url, homeUrl: values.homeUrl });
+  }
+  if (typeof values.confirmTabDeletion === "boolean" && values.confirmTabDeletion !== (group.confirmTabDeletion !== false)) {
+    await api.updateGroupSettings({ groupId: group.id, confirmTabDeletion: values.confirmTabDeletion });
+    group.confirmTabDeletion = values.confirmTabDeletion;
+  }
+  if (values[`perm_${GROUP_PERMISSIONS[0][0]}`]) {
+    const permissionDefaults = Object.fromEntries(GROUP_PERMISSIONS.map(([name]) => [name, values[`perm_${name}`]]));
+    await api.updateGroupSettings({ groupId: group.id, permissionDefaults });
+  }
+  if (!action) { showToast("Настройки группы сохранены."); return; }
+  if (action === "rename") {
+    const name = await askText("Переименовать группу", "Название группы", group.name);
+    if (name) await api.renameGroup({ groupId: group.id, name });
+  } else if (action === "color") {
+    const colorResult = await showDialog({ title: "Цвет группы", fields: [{ name: "color", label: "Цвет (HEX)", type: "color", value: group.color || "#64748b" }], buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }] });
+    if (colorResult) await api.setGroupColor({ groupId: group.id, color: colorResult.color });
+  } else if (action === "close") {
+    await api.closeAllGroupTabs({ groupId: group.id });
+  } else if (action === "delete-tabs") {
+    if (await askConfirm("Удалить все вкладки?", `Все вкладки группы «${group.name}» и их локальные сессии будут удалены. Сама группа и сохранённые аккаунты останутся.`, true)) {
+      await api.deleteAllGroupTabs({ groupId: group.id });
+    }
+  } else if (action === "delete") {
+    if (await askConfirm("Удалить группу?", `Группа «${group.name}», все её вкладки и локальные Chromium-сессии будут удалены. Сохранённые аккаунты останутся.`, true)) {
+      await api.deleteGroup({ groupId: group.id });
+    }
+  }
+}
+
+async function createGroup() {
+  const type = await showDialog({
+    title: "Создать группу",
+    message: "Выбери тип нового пространства.",
+    buttons: [
+      { label: "Обычная группа сайта", value: "isolated", primary: true },
+      { label: "Обычный браузер", value: "normal-browser" },
+      { label: "Отмена", value: null }
+    ]
+  });
+  if (type === "isolated") return createIsolatedGroup();
+  if (type === "normal-browser") return createNormalBrowserGroup();
+}
+
+async function createIsolatedGroup() {
+  const result = await showDialog({
+    title: "Новая группа сайтов",
+    message: "Обычная группа изолирует каждую вкладку от остальных. Для отдельного пространства с общими cookies и авторизацией используйте «Создать обычный браузер».",
+    fields: [
+      { name: "url", label: "Сайт группы", value: "", placeholder: "https://сайт.example", required: true },
+      { name: "name", label: "Название", value: "", placeholder: "Например, Работа" },
+      { name: "homeUrl", label: "Домашняя страница (необязательно)", value: "", placeholder: "По умолчанию сайт группы" }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Создать группу", value: "submit", primary: true }
+    ]
+  });
+  if (!result || !result.url) return;
+  state = await api.createGroup({ url: result.url, name: result.name || "", homeUrl: result.homeUrl || result.url, normalBrowser: false, confirmTabDeletion: true });
+}
+
+async function createNormalBrowserGroup() {
+  const accountOptions = [
+    { value: "", label: "Без привязки к аккаунту" },
+    ...(state.accounts || []).map(item => ({ value: item.id, label: item.email, color: item.color }))
+  ];
+  const result = await showDialog({
+    title: "Создать обычный браузер",
+    message: "Все обычные вкладки этой группы используют одну общую Chromium-сессию. Другие браузерные группы и изолированные группы останутся отдельными. Адрес домашней страницы необязателен: без него используется выбранный поисковик. При включённой отметке первая вкладка откроет стартовую страницу браузера; если отметку снять, откроется указанный адрес или пустая вкладка.",
+    fields: [
+      { name: "name", label: "Название браузера", value: "", placeholder: "Например, Личный браузер" },
+      { name: "searchEngine", label: "Поисковая система", type: "select", value: "google", options: [
+        { value: "google", label: "Google" }, { value: "duckduckgo", label: "DuckDuckGo" }, { value: "bing", label: "Bing" }
+      ] },
+      { name: "homeUrl", label: "Домашняя страница (необязательно)", value: "", placeholder: "Оставьте пустым, чтобы использовать поисковик" },
+      { name: "accountId", label: "Аккаунт браузера (необязательно)", type: "select", value: "", options: accountOptions },
+      { name: "firstTabUseBrowserStartPage", label: "Открывать стартовую страницу браузера в первой вкладке", type: "checkbox", value: true }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Создать браузер", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return;
+  state = await api.createGroup({
+    normalBrowser: true,
+    name: result.name || "",
+    searchEngine: result.searchEngine || "google",
+    homeUrl: result.homeUrl || "",
+    accountId: result.accountId || null,
+    firstTabUseBrowserStartPage: result.firstTabUseBrowserStartPage === true,
+    confirmTabDeletion: true
+  });
+}
+
+async function createAccount() {
+  const result = await showDialog({
+    title: "Новый аккаунт",
+    message: "Аккаунт хранится отдельно от сайтов. Пароль шифруется защищённым хранилищем Windows.",
+    fields: [
+      { name: "email", label: "Почта", type: "email", placeholder: "name@example.com" },
+      { name: "password", label: "Пароль", type: "password", placeholder: "Пароль аккаунта" },
+      { name: "color", label: "Цвет аккаунта", type: "color", value: "#64748b" }
+    ],
+    buttons: [
+      { label: "Отмена", value: null },
+      { label: "Сохранить аккаунт", value: "submit", primary: true }
+    ]
+  });
+  if (!result) return null;
+  const account = await api.createAccount(result);
+  state = await api.getState();
+  applyTheme();
+  render();
+  showToast("Аккаунт сохранён.");
+  return account;
+}
+
+async function accountsManager() {
+  while (true) {
+    const list = state.accounts || [];
+    const options = [
+      { value: "", label: list.length ? "Выбери аккаунт" : "Аккаунтов пока нет" },
+      ...list.map(item => ({ value: item.id, label: item.email, color: item.color }))
+    ];
+    const action = await showDialog({
+      title: "Менеджер аккаунтов",
+      message: "Здесь хранятся только почта и пароль. Привязки к сайтам нет.",
+      sections: [
+        { title: "Сохранённые аккаунты", fields: [{ name: "accountId", label: "Выбор аккаунта", type: "select", options, value: "" }] },
+        { title: "Действия", layout: "vertical", buttons: [
+          { label: "Добавить аккаунт", value: "add", primary: true, fullWidth: true },
+          { label: "Изменить выбранный аккаунт", value: "edit", enabledWhen: "account-selected", fullWidth: true },
+          { label: "Удалить выбранный аккаунт", value: "delete", danger: true, enabledWhen: "account-selected", fullWidth: true }
+        ] }
+      ]
+    });
+    if (!action) return;
+    const command = typeof action === "string" ? action : action.action;
+    if (command === "add") {
+      await createAccount();
+      continue;
+    }
+    const selected = typeof action === "object" ? action.values?.accountId : "";
+    if (!selected) continue;
+    const account = list.find(item => item.id === selected);
+    if (!account) continue;
+    if (command === "edit") {
+      const result = await showDialog({
+        title: "Изменить аккаунт",
+        message: "Оставь поле пароля пустым, чтобы не менять сохранённый пароль.",
+        fields: [
+          { name: "email", label: "Почта", type: "email", value: account.email },
+          { name: "password", label: "Новый пароль", type: "password", placeholder: "Без изменений" },
+          { name: "color", label: "Цвет аккаунта", type: "color", value: account.color || "#64748b" }
+        ],
+        buttons: [{ label: "Сохранить", value: "submit", primary: true }]
+      });
+      if (result) await api.updateAccount({ accountId: account.id, ...result });
+    } else if (command === "delete") {
+      if (await askConfirm("Удалить аккаунт?", `Удалить ${account.email}? Вкладки останутся, но потеряют привязку к этим учётным данным.`, true)) {
+        await api.deleteAccount({ accountId: account.id });
+      }
+    }
+    state = await api.getState();
+    render();
+  }
+}
+
+async function deleteTabFromGroup(tab, group) {
+  const ordinary = state.settings?.design !== "legacy" && group === state.groups.find(item => item.type === "normal-browser");
+  if (!ordinary && tabBehavior.requiresTabDeletionConfirmation(group)) {
+    const confirmed = await askConfirm("Удалить вкладку?", `Будут удалены вкладка «${tab.name}» и её локальные данные авторизации.`, true);
+    if (!confirmed) return;
+  }
+  await api.deleteTab({ tabId: tab.id });
+}
+
+async function groupCommand(action, groupId) {
+  const group = state.groups.find(item => item.id === groupId);
+  if (!group) return;
+  if (action === "add") return addSessionTab(groupId);
+  if (action === "settings") return groupMenu(group);
+  if (action === "rename") {
+    const name = await askText("Переименовать группу", "Название группы", group.name);
+    if (name) await api.renameGroup({ groupId, name });
+  } else if (action.startsWith("color#")) await api.setGroupColor({ groupId, color: action.slice(5) });
+  else if (action === "color") {
+    const result = await showDialog({ title: "Цвет группы", fields: [{ name: "color", label: "Цвет", type: "color", value: group.color || "#64748b" }], buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }] });
+    if (result?.color) await api.setGroupColor({ groupId, color: result.color });
+  } else if (action === "unpin") await api.updateGroupSettings({ groupId, barHidden: true });
+  else if (action === "close") {
+    // Pages are unloaded; sessions and sign-ins stay.
+    const wasActive = state.activeGroupId === groupId;
+    await api.closeAllGroupTabs({ groupId });
+    await api.updateGroupSettings({ groupId, stripHidden: true });
+    expandedGroups.delete(groupId);
+    state = await api.getState();
+    if (wasActive) await openOrdinaryBrowser();
+    render();
+  } else if (action === "delete" && await askConfirm("Удалить группу?", `Группа «${group.name}», все её вкладки и сессии будут удалены.`, true)) {
+    await api.deleteGroup({ groupId });
+  }
+}
+
+function placeStripGroups() {
+  for (const [groupId, before] of Object.entries(stripPositions())) {
+    const label = els.tabs.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
+    const target = els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
+    if (!label || !target) continue;
+    const block = [label, ...els.tabs.querySelectorAll(`[data-owner="${CSS.escape(groupId)}"]`)];
+    for (const node of block) target.before(node);
+  }
+}
