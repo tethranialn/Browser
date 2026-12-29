@@ -997,7 +997,8 @@ index f6a1ead..cc62ab9 100644
 -      const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } });
 -      picked = await new Promise(resolve => {
 -        let choice = null;
--        Menu.buildFromTemplate([{ label: "Что показать сайту:", enabled: false },-          ...sources.slice(0, 25).map(source => ({ label: source.name.slice(0, 60).replace(/&/g, "&&"), click: () => { choice = source; } })),
+-        Menu.buildFromTemplate([{ label: "Что показать сайту:", enabled: false },
+-          ...sources.slice(0, 25).map(source => ({ label: source.name.slice(0, 60).replace(/&/g, "&&"), click: () => { choice = source; } })),
 -          { type: "separator" }, { label: "Отмена" }]).popup({ window: mainWindow, callback: () => setImmediate(() => resolve(choice)) });
 -      });
 -    } catch (error) { logError("display-media", error); }
@@ -1996,7 +1997,8 @@ index f6a1ead..cc62ab9 100644
 -    key !== `group:${groupId}` && ![...removedTabIds].some(tabId => key === `tab:${tabId}`)
 -  );
 -  if (state.activeGroupId === groupId) state.activeGroupId = state.groups[0]?.id || null;
--  if (!findTab(state.activeTabId)) state.activeTabId = null;-  saveState();
+-  if (!findTab(state.activeTabId)) state.activeTabId = null;
+-  saveState();
 -  emitState();
 -  return safeStateForRenderer();
 -});
@@ -2995,7 +2997,8 @@ index f6a1ead..cc62ab9 100644
 -      accountIdMap.set(source.id, copiedId);
 -      continue;
 -    }
--    accountIdMap.set(source.id, existing.id);-    if (conflictMode === "keep") continue;
+-    accountIdMap.set(source.id, existing.id);
+-    if (conflictMode === "keep") continue;
 -    const merged = {
 -      ...existing,
 -      email: source.email,
@@ -3994,7 +3997,8 @@ index f6a1ead..cc62ab9 100644
 -    const response = await get(url);
 -    const type = response.headers.get("content-type") || "";
 -    const data = Buffer.from(await response.arrayBuffer());
--    return response.ok && type.startsWith("image/") && data.length < 200000 ? `data:${type};base64,${data.toString("base64")}` : "";-  };
+-    return response.ok && type.startsWith("image/") && data.length < 200000 ? `data:${type};base64,${data.toString("base64")}` : "";
+-  };
 -  const declared = async () => {
 -    const html = await (await get(address)).text();
 -    const tag = html.match(/<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*>/i)?.[0];
@@ -4993,7 +4997,8 @@ index 0000000..a480e23
 +  catch (error) { ctx.state = previousState; ctx.accounts = previousAccounts; throw error; }
 +  ctx.emitState();
 +  return { id: account.id, email: account.email, createdAt: account.createdAt, color: account.color };
-+});+
++});
++
 +ipcMain.handle("account:delete", (event, { accountId }) => {
 +  ctx.assertTrustedSender(event);
 +  if (!ctx.findAccount(accountId)) return ctx.safeStateForRenderer();
@@ -5992,7 +5997,8 @@ index 0000000..9dc040a
 +      try { fs.renameSync(previousBackup, destinationPath); } catch {}
 +    }
 +    throw error;
-+  }+};
++  }
++};
 +
 +ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, password) {
 +  const decodedBytes = await decryptBackupEnvelope(buffer, password, { maxOutputLength: 1100 * 1024 * 1024 });
@@ -6991,7 +6997,8 @@ index 0000000..4fefa3d
 +      if (response.response === 1 || response.response === 3) {
 +        const rule = response.response === 1 ? "allow" : "deny";
 +        if (isEphemeral) {
-+          for (const permissionKey of permissionKeys) ctx.ephemeralPermissionRules.set(`${key}|${origin}|${permissionKey}`, rule);+        } else {
++          for (const permissionKey of permissionKeys) ctx.ephemeralPermissionRules.set(`${key}|${origin}|${permissionKey}`, rule);
++        } else {
 +          ctx.state.permissions ||= {};
 +          ctx.state.permissions[key] ||= {};
 +          ctx.state.permissions[key][origin] ||= {};
@@ -7990,7 +7997,8 @@ index 0000000..a36d762
 +  }
 +  const removedTabIds = new Set(group.tabs.map(tab => tab.id));
 +  ctx.state.groups.splice(index, 1);
-+  ctx.state.settings.startTiles = (ctx.state.settings.startTiles || []).filter(tile =>+    !(tile.type === "group" && tile.id === groupId) && !(tile.type === "tab" && removedTabIds.has(tile.id))
++  ctx.state.settings.startTiles = (ctx.state.settings.startTiles || []).filter(tile =>
++    !(tile.type === "group" && tile.id === groupId) && !(tile.type === "tab" && removedTabIds.has(tile.id))
 +  );
 +  ctx.state.settings.startTileOrder = (ctx.state.settings.startTileOrder || []).filter(key =>
 +    key !== `group:${groupId}` && ![...removedTabIds].some(tabId => key === `tab:${tabId}`)
@@ -8989,7 +8997,8 @@ index 3c3c6a7..0000000
 -  "сохранить изменения": "save changes",
 -  "сохранить настройки группы": "save group settings", "изменить цвет группы": "change group color",
 -  "закрыть все вкладки": "close all tabs", "обычная группа сайта": "isolated site group",
--  "подтверждать удаление вкладок": "confirm tab deletion", "создать группу": "create group",-  "все группы и вкладки": "all groups and tabs", "изменить": "edit", "удалить": "delete",
+-  "подтверждать удаление вкладок": "confirm tab deletion", "создать группу": "create group",
+-  "все группы и вкладки": "all groups and tabs", "изменить": "edit", "удалить": "delete",
 -  "открыть": "open", "создать группу": "create group", "создать обычный браузер": "create regular browser",
 -  "положение панели групп и вкладок": "groups and tabs panel position", "ширина боковой панели": "side panel width",
 -  "разрешения сайтов обновлены.": "website permissions updated.",
@@ -9988,7 +9997,8 @@ index 3c3c6a7..0000000
 -  });
 -}
 -
--function startTileKey(tile) { return `${tile.type}:${tile.id}`; }-
+-function startTileKey(tile) { return `${tile.type}:${tile.id}`; }
+-
 -function currentStartTiles() {
 -  const configured = Array.isArray(state.settings?.startTiles) ? state.settings.startTiles : [];
 -  const valid = configured.filter(tile => tile.type === "group"
@@ -10987,7 +10997,8 @@ index 3c3c6a7..0000000
 -  likeButton.textContent = found.liked ? "♥" : "♡";
 -  likeButton.classList.toggle("liked", Boolean(found.liked));
 -  likeButton.title = found.liked === null ? "Лайк: состояние неизвестно" : found.liked ? "Лайк стоит" : "Поставить лайк";
--  clockText.textContent = found.duration ? `${minutes(found.time)} / ${minutes(found.duration)}` : "";-}
+-  clockText.textContent = found.duration ? `${minutes(found.time)} / ${minutes(found.duration)}` : "";
+-}
 -let playerBusy = false;
 -setInterval(() => {
 -  if (playerBusy || document.hidden || (state?.settings?.playerEnabled === false && playerBar.hidden)) return;
@@ -11986,7 +11997,8 @@ index 8101387..0000000
 -body[data-panel-position="right"] .app-header .tabs {
 -  flex-direction: column;
 -  align-items: stretch;
--  overflow-x: hidden;-  overflow-y: auto;
+-  overflow-x: hidden;
+-  overflow-y: auto;
 -  width: 100%;
 -}
 -body[data-panel-position="left"] .app-header .group-chip,
@@ -12985,7 +12997,8 @@ index 0000000..f363098
 +async function showDialog(spec) {
 +  return renderPageDialog({ id: `renderer-dialog-${++pageDialogSequence}`, spec }, false);
 +}
-++async function renderModalDialog(payload, external = false) {
++
++async function renderModalDialog(payload, external = false) {
 +  if (activeModalDialog) await activeModalDialog.finish(null);
 +  return new Promise(resolve => {
 +    const id = payload.id || `modal-${++modalDialogSequence}`;
@@ -13984,7 +13997,8 @@ index 0000000..90d98d1
 +  }
 +  if (!files.length) fileList.textContent = "Загрузок пока нет";
 +  card("downloads", "Загрузки", fileList);
-+  card("note", "Заметка", note);+  const recent = make("div", "widget-list");
++  card("note", "Заметка", note);
++  const recent = make("div", "widget-list");
 +  for (const item of await api.recentHistory()) recent.append(make("span", "", item.title));
 +  card("recent", "Недавние страницы", recent);
 +  card("groups", "Мои группы", make("span", "", state.groups.map(group => `${group.name}: ${group.tabs.length}`).join(" · ") || "Пока нет"));
@@ -14983,7 +14997,8 @@ index 0000000..24a468a
 +.tab-chip .tab-name { max-width: var(--tab-name-width); }
 +.start-tiles { position: relative; display: block; width: min(100%, 1200px); height: min(56vh, 560px); min-height: 280px; overflow: auto; border-style: solid; background: rgba(15,18,25,.22); }
 +.start-tile { position: absolute; width: 140px; min-height: 112px; touch-action: none; user-select: none; cursor: grab; }
-+.start-tile:active { cursor: grabbing; }+.start-tile-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10px; }
++.start-tile:active { cursor: grabbing; }
++.start-tile-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10px; }
 +.start-overview-button { align-self: center; }
 +.tabs-overview-content { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
 +.overview-tab { width: 100%; margin-top: 6px; text-align: left; }
@@ -15982,7 +15997,8 @@ index 0000000..35bda9c
 +
 +      if (tab.audible || tab.muted) {
 +        const sound = document.createElement("button");
-+        sound.className = "tab-action";+        sound.textContent = tab.muted ? "🔇" : "🔊";
++        sound.className = "tab-action";
++        sound.textContent = tab.muted ? "🔇" : "🔊";
 +        sound.title = tab.muted ? "Включить звук" : "Выключить звук";
 +        sound.addEventListener("click", event => { event.stopPropagation(); run(() => api.toggleMuted(tab.id)); });
 +        actions.prepend(sound);
