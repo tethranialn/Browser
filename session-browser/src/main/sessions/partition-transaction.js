@@ -1,8 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { atomicWriteFileSync } = require("./persistence");
-const { isSafeProfileRelativePath } = require("./backup-utils");
+const { atomicWriteFileSync } = require("../core/persistence");
+const { isSafeProfileRelativePath } = require("../data/backup/utils");
 
 function sha256File(filePath) {
   return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");

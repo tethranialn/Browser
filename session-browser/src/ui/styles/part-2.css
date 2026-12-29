@@ -1,0 +1,266 @@
+
+:root[data-theme="light"] .app-dialog { background: #fff; border-color: #cbd3df; color: #202735; }
+:root[data-theme="light"] .dialog-message { color: #657184; }
+:root[data-theme="light"] .dialog-field { color: #485366; }
+:root[data-theme="light"] .dialog-field input,
+:root[data-theme="light"] .dialog-field select { background: #f7f8fb; border-color: #cbd3df; color: #202735; }
+:root[data-theme="light"] .dialog-button { background: #eef1f5; border-color: #cbd3df; color: #202735; }
+:root[data-theme="light"] .dialog-button:hover { background: #e3e8ef; }
+
+
+/* 0.4.2: internal pages use the full app canvas below the compact brand strip. */
+.app-header { height: 190px; transition: height .16s ease; }
+.browser-area { inset: 190px 0 0; transition: inset .16s ease; }
+.app-page { inset: 190px 0 0; transition: inset .16s ease; }
+.chrome-toggle {
+  width: 25px; height: 25px; margin-left: 5px; flex: 0 0 auto;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2);
+  color: var(--muted); line-height: 1; font-size: 15px;
+}
+.chrome-toggle:hover { color: var(--text); border-color: var(--accent); background: var(--panel-3); }
+body.chrome-collapsed .app-header { height: 104px; }
+body.chrome-collapsed .group-row,
+body.chrome-collapsed .tab-row { display: none; }
+body.chrome-collapsed .brand-row { margin-bottom: 5px; border-bottom: 0; }
+body.chrome-collapsed .browser-area { inset: 104px 0 0; }
+body.chrome-collapsed .app-page { inset: 104px 0 0; }
+body.internal-page-open .app-header { height: 56px; padding-top: 10px; padding-bottom: 8px; }
+body.internal-page-open .brand-row { height: 36px; margin: 0; padding: 0; border: 0; }
+body.internal-page-open .brand-subtitle,
+body.internal-page-open .group-row,
+body.internal-page-open .tab-row,
+body.internal-page-open .navigation-row,
+body.internal-page-open .chrome-toggle { display: none; }
+body.internal-page-open .browser-area { inset: 56px 0 0; }
+body.internal-page-open .app-page { inset: 56px 0 0; }
+
+/* 0.5.0 layout: the group/tab rail can be docked on any edge. */
+html, body { font-family: Consolas, "Courier New", monospace; text-transform: none; }
+.app-header {
+  position: absolute; z-index: 8; left: 0; right: 0; top: 0;
+  height: 94px; padding: 8px 18px 7px; transition: height .16s ease;
+}
+.brand-row { height: 36px; margin-bottom: 7px; padding-bottom: 0; border-bottom: 0; }
+.navigation-row { height: 36px; margin-top: 0; gap: 10px; }
+.session-panel {
+  position: absolute; z-index: 7; top: 94px; left: 0; right: 0; height: 82px;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.session-panel .group-row, .session-panel .tab-row {
+  display: flex; flex: 1 1 50%; min-height: 0; height: 41px; margin: 0;
+  padding: 2px 18px; gap: 7px; border-bottom: 1px solid var(--line);
+}
+.session-panel .tab-row { border-bottom: 0; }
+.groups, .tabs { overflow-x: auto; overflow-y: hidden; }
+.group-chip { border-left: 3px solid var(--item-color, #64748b); }
+.tab-chip { border-left: 3px solid var(--item-color, #64748b); }
+.tab-chip .tab-dot { background: var(--item-color, #64748b); }
+.group-chip.active, .tab-chip.active { border-color: var(--item-color, var(--accent)); }
+.browser-area { inset: 176px 0 0; transition: inset .16s ease; }
+.app-page { inset: 176px 0 0; transition: inset .16s ease; }
+body[data-panel-position="bottom"] .session-panel { top: auto; bottom: 0; border-top: 1px solid var(--line); border-bottom: 0; }
+body[data-panel-position="bottom"] .browser-area,
+body[data-panel-position="bottom"] .app-page { inset: 94px 0 82px; }
+body[data-panel-position="left"] .session-panel,
+body[data-panel-position="right"] .session-panel {
+  top: 94px; bottom: 0; width: 250px; height: auto; right: auto;
+  flex-direction: column; border: 0; border-right: 1px solid var(--line);
+}
+body[data-panel-position="right"] .session-panel { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
+body[data-panel-position="left"] .browser-area,
+body[data-panel-position="left"] .app-page { inset: 94px 0 0 250px; }
+body[data-panel-position="right"] .browser-area,
+body[data-panel-position="right"] .app-page { inset: 94px 250px 0 0; }
+body[data-panel-position="left"] .session-panel .group-row,
+body[data-panel-position="left"] .session-panel .tab-row,
+body[data-panel-position="right"] .session-panel .group-row,
+body[data-panel-position="right"] .session-panel .tab-row {
+  height: auto; min-height: 0; flex: 1 1 50%; flex-direction: column; align-items: stretch;
+  padding: 9px; border-bottom: 1px solid var(--line); overflow: hidden;
+}
+body[data-panel-position="left"] .groups,
+body[data-panel-position="left"] .tabs,
+body[data-panel-position="right"] .groups,
+body[data-panel-position="right"] .tabs {
+  flex-direction: column; align-items: stretch; overflow-x: hidden; overflow-y: auto;
+}
+body[data-panel-position="left"] .group-chip,
+body[data-panel-position="left"] .tab-chip,
+body[data-panel-position="right"] .group-chip,
+body[data-panel-position="right"] .tab-chip { width: 100%; max-width: none; flex: 0 0 auto; }
+body[data-panel-position="left"] .add-group,
+body[data-panel-position="left"] .add-tab,
+body[data-panel-position="right"] .add-group,
+body[data-panel-position="right"] .add-tab { width: 100%; flex: 0 0 30px; }
+body.chrome-collapsed .app-header { height: 94px; }
+body.chrome-collapsed .session-panel { display: none; }
+body.chrome-collapsed .browser-area,
+body.chrome-collapsed .app-page { inset: 94px 0 0; }
+body.internal-page-open .app-header { height: 56px; padding-top: 9px; padding-bottom: 7px; }
+body.internal-page-open .brand-row { height: 38px; margin: 0; }
+body.internal-page-open .navigation-row,
+body.internal-page-open .session-panel { display: none !important; }
+body.internal-page-open .app-page { inset: 56px 0 0 !important; }
+body.internal-page-open .browser-area { inset: 56px 0 0; }
+
+/* Color controls, password reveal and start page. */
+.dialog-field input[type="color"], .app-page-field input[type="color"] {
+  width: 100%; height: 42px; min-height: 42px; padding: 4px; cursor: pointer;
+}
+.dialog-field input[type="checkbox"], .app-page-field input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; accent-color: var(--accent); }
+.checkbox-field { display: flex; flex-direction: row; align-items: center; gap: 10px; }
+.checkbox-field span { flex: 1; }
+.password-input-wrap { display: flex; gap: 6px; align-items: center; }
+.password-input-wrap input { min-width: 0; flex: 1; }
+.password-toggle { width: 38px; height: 39px; flex: 0 0 auto; border: 1px solid #3b4556; border-radius: 8px; background: #282f3b; color: #dce2ed; }
+:root[data-theme="light"] .password-toggle { border-color: #cbd3df; background: #eef1f5; color: #354052; }
+.start-page { background: radial-gradient(ellipse at 50% 20%, #20283a 0, var(--bg) 68%); }
+:root[data-theme="light"] .start-page { background: radial-gradient(ellipse at 50% 20%, #fff 0, #edf0f5 68%); }
+.start-page-content { width: min(1050px, 100%); gap: 28px; }
+.start-clock-block { display: grid; justify-items: center; gap: 7px; padding: 12px 0 18px; text-align: center; }
+.start-clock { font: 500 clamp(42px, 8vw, 76px) Consolas, monospace; letter-spacing: 2px; color: var(--text); }
+.start-date { color: var(--muted); font-size: 15px; }
+.start-weekday { color: var(--accent); font-size: 13px; }
+.start-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; min-height: 110px; padding: 12px; border: 1px dashed var(--line); border-radius: 16px; }
+.start-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 132px; min-height: 108px; padding: 12px; border: 1px solid var(--line); border-top: 3px solid var(--item-color, #64748b); border-radius: 13px; background: var(--panel); color: var(--text); }
+.start-tile:hover { border-color: var(--accent); transform: translateY(-2px); }
+.start-tile-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--accent-soft); color: var(--item-color, var(--accent)); font-size: 22px; }
+.start-tile-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.start-page-hint { width: 100%; text-align: center; color: var(--muted); }
+:root[data-theme="light"] .start-tile { background: #fff; }
+.color-swatches { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 3px; }
+.color-swatch { width: 23px; height: 23px; border: 2px solid var(--line); border-radius: 50%; padding: 0; }
+.color-swatch:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Preserve user-entered casing in names and editable values. */
+.group-label, .tab-name, .tab-email, .start-tile-title,
+input, textarea { text-transform: none; }
+body.chrome-collapsed .app-header { height: 94px; }
+
+.color-input-row { display: flex; align-items: center; gap: 9px; }
+.color-input-row input[type="color"] { width: 64px; flex: 0 0 64px; }
+.color-hex-input { width: 118px !important; height: 42px !important; min-height: 42px !important; padding: 0 10px !important; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; text-transform: none !important; }
+
+.dialog-section-heading {
+  margin-top: 20px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+.dialog-section-heading:first-of-type { margin-top: 8px; }
+
+
+/* 0.8.0 refinements */
+:root { --session-panel-width: 210px; --group-name-width: 24ch; --tab-name-width: 26ch; }
+body[data-panel-position="left"] .session-panel, body[data-panel-position="right"] .session-panel { width: var(--session-panel-width); }
+body[data-panel-position="left"] .browser-area, body[data-panel-position="left"] .app-page { inset: 94px 0 0 var(--session-panel-width); }
+body[data-panel-position="right"] .browser-area, body[data-panel-position="right"] .app-page { inset: 94px var(--session-panel-width) 0 0; }
+.group-chip .group-label { max-width: var(--group-name-width); }
+.tab-chip .tab-name { max-width: var(--tab-name-width); }
+.start-tiles { position: relative; display: block; width: min(100%, 1200px); height: min(56vh, 560px); min-height: 280px; overflow: auto; border-style: solid; background: rgba(15,18,25,.22); }
+.start-tile { position: absolute; width: 140px; min-height: 112px; touch-action: none; user-select: none; cursor: grab; }
+.start-tile:active { cursor: grabbing; }
+.start-tile-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10px; }
+.start-overview-button { align-self: center; }
+.tabs-overview-content { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
+.overview-tab { width: 100%; margin-top: 6px; text-align: left; }
+.welcome-help { margin-top: 12px; border: 0; background: transparent; color: var(--accent); text-decoration: underline; }
+.settings-page .app-page-content { padding-bottom: 90px; }
+.settings-page .settings-save-actions { position: fixed; z-index: 1500; right: 24px; bottom: 20px; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 32px #0008; }
+.settings-page .settings-save-actions .app-page-button { min-width: 190px; }
+@media (max-width: 900px) { body[data-panel-position="left"] .session-panel, body[data-panel-position="right"] .session-panel { width: min(var(--session-panel-width), 34vw); } }
+
+.settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 18px; align-items: start; width: min(1120px, 100%); }
+.settings-category-nav { position: sticky; top: 10px; display: flex; flex-direction: column; gap: 5px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.settings-category-button { min-height: 36px; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; }
+.settings-category-button:hover, .settings-category-button.active { border-color: var(--line); background: var(--panel-3); color: var(--text); }
+.settings-category-panels { min-width: 0; }
+.settings-category-panels > .app-page-section[hidden] { display: none; }
+@media (max-width: 720px) { .settings-layout { grid-template-columns: 1fr; } .settings-category-nav { position: static; flex-direction: row; overflow-x: auto; } .settings-category-button { flex: 0 0 auto; } }
+
+/* 0.9.0: compact browser chrome and frameless native window controls. */
+.app-header {
+  position: absolute;
+  z-index: 20;
+  inset: 0 0 auto 0;
+  height: 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px 6px;
+  background: #171a20;
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: no-drag;
+}
+.app-header::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  -webkit-app-region: drag;
+}
+.app-header .group-row,
+.app-header .tab-row,
+.app-header .navigation-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  -webkit-app-region: drag;
+}
+.app-header .group-row { flex: 0 0 38px; height: 38px; gap: 6px; }
+.app-header .groups,
+.app-header .tabs {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 0 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #596273 transparent;
+  -webkit-app-region: drag;
+}
+.app-header .groups::-webkit-scrollbar,
+.app-header .tabs::-webkit-scrollbar { display: block; height: 4px; }
+.app-header .groups::-webkit-scrollbar-thumb,
+.app-header .tabs::-webkit-scrollbar-thumb { background: #596273; border-radius: 4px; }
+.app-header .group-chip {
+  max-width: min(220px, var(--group-name-width));
+  min-width: 72px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  -webkit-app-region: no-drag;
+}
+.group-chip .group-label { max-width: var(--group-name-width); }
+.group-browser-mark { font-size: 12px; line-height: 1; }
+.app-header .add-group,
+.app-header .add-browser-group,
+.app-header .add-tab {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 29px;
+  -webkit-app-region: no-drag;
+}
+.add-browser-group {
+  border: 1px solid #495263;
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: #b6c4df;
+  font-size: 14px;
+}

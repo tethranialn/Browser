@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { WebContentsView, ipcMain, net } = require("electron");
-const { runAgent } = require("./ai-agent");
+const { runAgent } = require("./agent");
 
 const WORLD = 1337; // isolated world: the site cannot see or alter these helpers
 const READ = `(() => {
@@ -106,10 +106,10 @@ function setupAi({ app, getWindow, getContents, encrypt, decrypt, checkUrl, brow
     if (!win || win.isDestroyed()) return;
     if (!open || !pageVisible) { if (view && win.contentView.children.includes(view)) win.contentView.removeChildView(view); return; }
     if (!view) {
-      view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "ai-preload.js"), sandbox: true, contextIsolation: true } });
+      view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "../../../preload/ai-preload.js"), sandbox: true, contextIsolation: true } });
       view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       view.webContents.on("will-navigate", event => event.preventDefault());
-      view.webContents.loadFile(path.join(__dirname, "ai.html"));
+      view.webContents.loadFile(path.join(__dirname, "../../../ui/ai/ai.html"));
     }
     win.contentView.addChildView(view); // re-adding keeps it on top of the site
     const [width, height] = win.getContentSize();

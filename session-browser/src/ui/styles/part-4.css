@@ -1,0 +1,261 @@
+
+.app-header .group-row {
+  position: relative;
+  flex: 0 0 35px;
+  height: 35px;
+  min-height: 35px;
+  gap: 6px;
+  padding: 0 258px 0 0;
+  overflow: visible;
+  border: 0;
+}
+.app-header .tab-row {
+  position: relative;
+  flex: 0 0 38px;
+  height: 38px;
+  min-height: 38px;
+  gap: 6px;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+}
+.app-header .navigation-row {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  flex: 0 0 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+  overflow: visible;
+}
+.app-header .groups,
+.app-header .tabs {
+  display: flex;
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: calc(100% - 38px);
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 0 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #687386 transparent;
+  -webkit-app-region: no-drag;
+}
+.app-header .groups::-webkit-scrollbar,
+.app-header .tabs::-webkit-scrollbar { display: block; height: 7px; width: 7px; }
+.app-header .groups::-webkit-scrollbar-thumb,
+.app-header .tabs::-webkit-scrollbar-thumb { background: #687386; border-radius: 6px; }
+.app-header .groups::-webkit-scrollbar-track,
+.app-header .tabs::-webkit-scrollbar-track { background: transparent; }
+.app-header .add-group,
+.app-header .add-tab { flex: 0 0 30px; margin: 0; }
+.app-header .group-chip .group-label { flex: 1 1 auto; min-width: 0; }
+.app-header .group-chip .group-settings { margin-left: auto; order: 10; }
+.app-header .header-actions {
+  position: fixed;
+  top: 5px;
+  right: 8px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.app-header .header-actions #allTabsButton { display: inline-grid; place-items: center; }
+.app-header .window-controls { margin-left: 5px; }
+.app-header .group-row,
+.app-header .tab-row { -webkit-app-region: drag; }
+.app-header .groups,
+.app-header .tabs,
+.app-header .group-chip,
+.app-header .tab-chip,
+.app-header .add-group,
+.app-header .add-tab,
+.app-header .header-actions,
+.app-header .navigation-row,
+.app-header .navigation-row * { -webkit-app-region: no-drag; }
+
+/* Other dock positions use one slim top toolbar; the rail itself is below/aside it. */
+body[data-panel-position="left"] .app-header,
+body[data-panel-position="right"] .app-header,
+body[data-panel-position="bottom"] .app-header {
+  height: 43px !important;
+  min-height: 43px;
+  padding: 5px 8px !important;
+  gap: 0;
+}
+body[data-panel-position="left"] .app-header .navigation-row,
+body[data-panel-position="right"] .app-header .navigation-row,
+body[data-panel-position="bottom"] .app-header .navigation-row {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  right: 250px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  gap: 6px;
+  z-index: 45;
+}
+body[data-panel-position="left"] .app-header .nav-buttons,
+body[data-panel-position="right"] .app-header .nav-buttons,
+body[data-panel-position="bottom"] .app-header .nav-buttons { gap: 1px; flex: 0 0 auto; }
+body[data-panel-position="left"] .app-header .nav-button,
+body[data-panel-position="right"] .app-header .nav-button,
+body[data-panel-position="bottom"] .app-header .nav-button { width: 26px; height: 28px; }
+body[data-panel-position="left"] .app-header .address-form,
+body[data-panel-position="right"] .app-header .address-form,
+body[data-panel-position="bottom"] .app-header .address-form { height: 30px; min-width: 80px; }
+body[data-panel-position="left"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .group-row,
+body[data-panel-position="left"] .app-header .tab-row,
+body[data-panel-position="right"] .app-header .tab-row {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  width: var(--session-panel-width);
+  height: auto;
+  min-height: 0;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  margin: 0;
+  padding: 8px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 0;
+  -webkit-app-region: drag;
+}
+body[data-panel-position="left"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .group-row {
+  top: 43px;
+  bottom: auto;
+  height: min(40vh, 360px);
+  border-bottom: 1px solid var(--line);
+}
+body[data-panel-position="left"] .app-header .tab-row,
+body[data-panel-position="right"] .app-header .tab-row {
+  top: calc(43px + min(40vh, 360px));
+  bottom: 0;
+  border-top: 1px solid var(--line);
+}
+body[data-panel-position="right"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .tab-row { left: auto; right: 0; }
+body[data-panel-position="left"] .app-header .groups,
+body[data-panel-position="left"] .app-header .tabs,
+body[data-panel-position="right"] .app-header .groups,
+body[data-panel-position="right"] .app-header .tabs {
+  flex: 0 1 auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100% - 38px);
+  flex-direction: column;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 2px 2px 0;
+  scrollbar-width: thin;
+  scrollbar-color: #687386 transparent;
+  -webkit-app-region: no-drag;
+}
+body[data-panel-position="left"] .app-header .groups::-webkit-scrollbar,
+body[data-panel-position="left"] .app-header .tabs::-webkit-scrollbar,
+body[data-panel-position="right"] .app-header .groups::-webkit-scrollbar,
+body[data-panel-position="right"] .app-header .tabs::-webkit-scrollbar { display: block; width: 8px; }
+body[data-panel-position="left"] .app-header .group-chip,
+body[data-panel-position="left"] .app-header .tab-chip,
+body[data-panel-position="right"] .app-header .group-chip,
+body[data-panel-position="right"] .app-header .tab-chip {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+body[data-panel-position="left"] .app-header .group-chip .group-label,
+body[data-panel-position="right"] .app-header .group-chip .group-label { flex: 1 1 auto; }
+body[data-panel-position="left"] .app-header .add-group,
+body[data-panel-position="left"] .app-header .add-tab,
+body[data-panel-position="right"] .app-header .add-group,
+body[data-panel-position="right"] .app-header .add-tab {
+  width: 100%;
+  height: 30px;
+  flex: 0 0 30px;
+}
+body[data-panel-position="left"] .browser-area,
+body[data-panel-position="left"] .app-page { inset: 43px 0 0 var(--session-panel-width) !important; }
+body[data-panel-position="right"] .browser-area,
+body[data-panel-position="right"] .app-page { inset: 43px var(--session-panel-width) 0 0 !important; }
+
+/* Bottom dock keeps the address row at the top and the two rails at the bottom. */
+body[data-panel-position="bottom"] .app-header .group-row,
+body[data-panel-position="bottom"] .app-header .tab-row {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 38px;
+  min-height: 38px;
+  flex: none;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 8px;
+  overflow: visible;
+  background: var(--panel);
+  border: 0;
+  -webkit-app-region: drag;
+}
+body[data-panel-position="bottom"] .app-header .group-row { bottom: 38px; border-top: 1px solid var(--line); }
+body[data-panel-position="bottom"] .app-header .tab-row { bottom: 0; border-top: 1px solid var(--line); }
+body[data-panel-position="bottom"] .app-header .groups,
+body[data-panel-position="bottom"] .app-header .tabs { max-height: none; flex-direction: row; align-items: center; overflow-x: auto; overflow-y: hidden; }
+body[data-panel-position="bottom"] .browser-area,
+body[data-panel-position="bottom"] .app-page { inset: 43px 0 76px !important; }
+
+/* A resizer sits exactly on the edge of left/right rails. */
+.panel-resize-handle { display: none; }
+body[data-panel-position="left"] .panel-resize-handle,
+body[data-panel-position="right"] .panel-resize-handle {
+  display: block;
+  position: fixed;
+  z-index: 75;
+  top: 43px;
+  bottom: 0;
+  width: 12px;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+body[data-panel-position="left"] .panel-resize-handle { left: calc(var(--session-panel-width) - 6px); }
+body[data-panel-position="right"] .panel-resize-handle { right: calc(var(--session-panel-width) - 6px); }
+.panel-resize-handle:hover,
+body.panel-resizing .panel-resize-handle { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+body.panel-resizing, body.panel-resizing * { cursor: col-resize !important; user-select: none !important; }
+body.internal-page-open .panel-resize-handle { display: none !important; }
+
+/* Internal pages (settings, account manager, dashboard, overview and guides)
+   must not retain browser rails or reserve the browser's three-row header. */
+body.internal-page-open .app-header {
+  height: 43px !important;
+  min-height: 43px !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  border-bottom: 0;
+  overflow: visible;
+  background: var(--panel);
+}

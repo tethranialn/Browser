@@ -1,0 +1,264 @@
+
+.add-browser-group:hover { border-color: var(--accent); background: var(--accent-soft); }
+.header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: 3px;
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--line);
+  -webkit-app-region: no-drag;
+}
+.header-actions .icon-button { width: 31px; height: 30px; border-radius: 7px; font-size: 15px; }
+.window-controls { display: flex; align-items: stretch; gap: 0; margin-left: 5px; -webkit-app-region: no-drag; }
+.window-control {
+  width: 42px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #c4cad4;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1;
+  -webkit-app-region: no-drag;
+}
+.window-control:hover { background: #343a46; color: #fff; }
+.window-control.close:hover { background: #c42b3c; color: #fff; }
+.app-header .tab-row { flex: 0 0 38px; height: 38px; gap: 6px; }
+.app-header .tabs { gap: 5px; }
+.app-header .tab-chip {
+  height: 32px;
+  min-width: 110px;
+  max-width: min(230px, var(--tab-name-width));
+  flex: 0 1 auto;
+  padding: 0 7px 0 9px;
+  border-radius: 8px;
+  -webkit-app-region: no-drag;
+}
+.tab-chip .tab-name { max-width: var(--tab-name-width); }
+.tab-chip.anonymous-tab { border-style: dashed; }
+.tab-chip .anonymous-dot { width: auto; height: auto; background: transparent; color: #b8a2ff; font-size: 14px; }
+.private-mode-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 5px;
+  border: 1px solid #8066b6;
+  border-radius: 4px;
+  background: rgba(130, 102, 182, .18);
+  color: #d3c4ff;
+  font-size: 8px;
+  line-height: 1.2;
+  letter-spacing: .03em;
+}
+.app-header .navigation-row { flex: 0 0 36px; height: 36px; gap: 8px; }
+.app-header .nav-buttons,
+.app-header .address-form,
+.app-header .navigation-row button,
+.app-header .navigation-row input { -webkit-app-region: no-drag; }
+.app-header .address-form { height: 32px; }
+.app-header .nav-buttons { gap: 2px; }
+.app-header .nav-button { width: 30px; height: 30px; }
+.browser-area { inset: 130px 0 0 !important; }
+.app-page { inset: 130px 0 0 !important; }
+.session-panel { display: none !important; }
+.empty-create-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; }
+.secondary-button {
+  min-height: 38px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-3);
+  color: var(--text);
+}
+.secondary-button:hover { border-color: var(--accent); }
+body.internal-page-open .app-header { height: 43px !important; padding: 5px 8px 3px !important; }
+body.internal-page-open .app-header .group-row { display: flex !important; flex-basis: 34px; height: 34px; }
+body.internal-page-open .app-header .tab-row,
+body.internal-page-open .app-header .navigation-row { display: none !important; }
+body.internal-page-open .browser-area { inset: 43px 0 0 !important; }
+body.internal-page-open .app-page { inset: 43px 0 0 !important; }
+body.chrome-collapsed .app-header { height: 130px; }
+:root[data-theme="light"] .app-header { background: #fff; }
+:root[data-theme="light"] .window-control { color: #4b5668; }
+:root[data-theme="light"] .window-control:hover { background: #e3e8ef; color: #202735; }
+:root[data-theme="light"] .window-control.close:hover { background: #c42b3c; color: #fff; }
+:root[data-theme="light"] .private-mode-badge { background: rgba(130, 102, 182, .10); color: #6546a7; }
+
+/* Searchable all-tabs overview for large workspaces. */
+.overview-header { gap: 12px; flex-wrap: wrap; }
+.overview-count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.overview-toolbar { padding: 10px 20px 0; }
+.overview-search {
+  width: 100%; max-width: 720px; min-height: 40px; padding: 9px 13px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); color: var(--text);
+}
+.overview-group[hidden], .overview-tab[hidden] { display: none !important; }
+.overview-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; }
+.overview-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-tab-meta { color: var(--muted); font-size: 11px; }
+.overview-tab-private { border-style: dashed; }
+.overview-no-results { padding: 24px; color: var(--muted); text-align: center; }
+@media (max-width: 780px) {
+  .app-header .group-row { flex-basis: 40px; }
+  .header-actions { gap: 1px; padding-left: 3px; }
+  .header-actions .icon-button { width: 28px; }
+  .window-control { width: 32px; }
+  .app-header .group-chip { min-width: 58px; }
+  .app-header .tab-chip { min-width: 88px; }
+}
+
+/* Empty rail space is also a window drag target; chips and controls remain clickable. */
+.app-header .groups, .app-header .tabs { -webkit-app-region: drag; }
+.app-header .group-chip, .app-header .tab-chip, .app-header .add-group,
+.app-header .add-browser-group, .app-header .add-tab, .app-header .header-actions { -webkit-app-region: no-drag; }
+
+/* Restored panel placement. Window actions stay pinned to the upper-right in every mode. */
+:root { --session-panel-width: 210px; }
+.app-header .header-actions {
+  position: fixed;
+  top: 5px;
+  right: 8px;
+  z-index: 40;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.app-header .group-row { padding-right: 258px; }
+body[data-panel-position="left"] .app-header,
+body[data-panel-position="right"] .app-header,
+body[data-panel-position="bottom"] .app-header { height: 88px !important; }
+body[data-panel-position="left"] .app-header .navigation-row,
+body[data-panel-position="right"] .app-header .navigation-row,
+body[data-panel-position="bottom"] .app-header .navigation-row {
+  position: absolute;
+  top: 45px;
+  left: 8px;
+  right: 8px;
+  height: 36px;
+  flex: none;
+}
+body[data-panel-position="left"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .group-row,
+body[data-panel-position="left"] .app-header .tab-row,
+body[data-panel-position="right"] .app-header .tab-row {
+  position: fixed;
+  z-index: 25;
+  left: 0;
+  width: var(--session-panel-width);
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 8px;
+  background: var(--panel);
+  border: 0;
+  overflow: hidden;
+}
+body[data-panel-position="left"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .group-row { top: 88px; bottom: 60vh; border-bottom: 1px solid var(--line); }
+body[data-panel-position="left"] .app-header .tab-row,
+body[data-panel-position="right"] .app-header .tab-row { top: 40vh; bottom: 0; border-top: 1px solid var(--line); }
+body[data-panel-position="right"] .app-header .group-row,
+body[data-panel-position="right"] .app-header .tab-row { left: auto; right: 0; }
+body[data-panel-position="left"] .app-header .groups,
+body[data-panel-position="left"] .app-header .tabs,
+body[data-panel-position="right"] .app-header .groups,
+body[data-panel-position="right"] .app-header .tabs {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  width: 100%;
+}
+body[data-panel-position="left"] .app-header .group-chip,
+body[data-panel-position="left"] .app-header .tab-chip,
+body[data-panel-position="right"] .app-header .group-chip,
+body[data-panel-position="right"] .app-header .tab-chip {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+body[data-panel-position="left"] .app-header .add-group,
+body[data-panel-position="left"] .app-header .add-tab,
+body[data-panel-position="right"] .app-header .add-group,
+body[data-panel-position="right"] .app-header .add-tab { width: 100%; flex: 0 0 30px; }
+body[data-panel-position="left"] .browser-area,
+body[data-panel-position="left"] .app-page { inset: 88px 0 0 var(--session-panel-width) !important; }
+body[data-panel-position="right"] .browser-area,
+body[data-panel-position="right"] .app-page { inset: 88px var(--session-panel-width) 0 0 !important; }
+body[data-panel-position="bottom"] .app-header .group-row,
+body[data-panel-position="bottom"] .app-header .tab-row {
+  position: fixed;
+  z-index: 25;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 38px;
+  flex: none;
+  padding: 3px 8px;
+  background: var(--panel);
+  border: 0;
+}
+body[data-panel-position="bottom"] .app-header .group-row { bottom: 40px; border-top: 1px solid var(--line); }
+body[data-panel-position="bottom"] .app-header .tab-row { bottom: 0; border-top: 1px solid var(--line); }
+body[data-panel-position="bottom"] .browser-area,
+body[data-panel-position="bottom"] .app-page { inset: 88px 0 78px !important; }
+body.group-settings-open .app-header .group-row,
+body.group-settings-open .app-header .tab-row { visibility: hidden !important; }
+body.group-settings-open .app-header .header-actions { visibility: visible !important; }
+.overview-group-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.overview-group-header .app-page-section-title { margin: 0; flex: 1 1 150px; }
+.overview-group-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.overview-group-actions .app-page-button { min-height: 30px; padding: 5px 9px; }
+.overview-create-group { margin-left: 8px; }
+@media (max-width: 760px) {
+  .app-header .header-actions { right: 3px; }
+  .app-header .header-actions .icon-button { width: 27px; }
+  .app-header .window-control { width: 29px; }
+  .app-header .group-row { padding-right: 210px; }
+  body[data-panel-position="left"] .app-header .group-row,
+  body[data-panel-position="right"] .app-header .group-row { bottom: 62vh; }
+  body[data-panel-position="left"] .app-header .tab-row,
+  body[data-panel-position="right"] .app-header .tab-row { top: 38vh; }
+}
+body.group-settings-open .app-page { inset: 43px 0 0 !important; }
+
+/* Keep the compact three-row top chrome exactly aligned with WebContentsView bounds. */
+body[data-panel-position="top"] .app-header { height: 130px !important; }
+body[data-panel-position="top"] .browser-area,
+body[data-panel-position="top"] .app-page { inset: 130px 0 0 !important; }
+body.group-settings-open .app-header { height: 43px !important; }
+
+/* 0.12.0: reliable restart-based backup and restore. */
+html, body,
+button, input, select, option, textarea,
+.app-page, .app-dialog, .window-control {
+  font-family: Consolas, "Courier New", monospace;
+}
+html, body, button, select, option, textarea,
+.app-page h1, .app-page h2, .app-page-button, .icon-button, .nav-button {
+  text-transform: lowercase;
+}
+/* Preserve exact casing of user-provided names and values. */
+input, textarea, .group-label, .tab-name, .tab-email,
+.start-tile-title, .start-tile-meta,
+.overview-group-header .app-page-section-title,
+.overview-tab-label, .overview-tab-meta,
+.account-name, .account-email, .account-label {
+  text-transform: none !important;
+}
+
+/* Normal top-docked mode: groups, tabs, then navigation. */
+.app-header {
+  z-index: 20;
+  height: 130px !important;
+  padding: 5px 8px 6px !important;
+  gap: 3px;
+  overflow: visible;
+}
