@@ -432,11 +432,12 @@ startChip.draggable = true;
 startChip.addEventListener("dragstart", event => event.dataTransfer.setData("text/start-tab", "1"));
 const startTab = () => { try { return JSON.parse(localStorage.getItem("start-tab")) || {}; } catch { return {}; } };
 const saveStartTab = patch => { try { localStorage.setItem("start-tab", JSON.stringify({ ...startTab(), ...patch })); } catch {} };
-function placeStartTab() {
+function placeStartTab(root = els.tabs) {
   const { before, open } = startTab();
   startChip.hidden = !open;
-  const target = before && els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
-  if (target) target.before(startChip); else els.tabs.append(startChip);
+  const target = before && root.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
+  if (target) { if (target.previousElementSibling !== startChip) target.before(startChip); }
+  else if (root.lastElementChild !== startChip) root.append(startChip);
 }
 els.tabs.addEventListener("dragover", event => { if (event.dataTransfer.types.includes("text/start-tab")) event.preventDefault(); }, true);
 els.tabs.addEventListener("drop", event => {

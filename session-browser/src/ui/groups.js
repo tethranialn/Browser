@@ -235,13 +235,14 @@ async function groupCommand(action, groupId) {
   }
 }
 
-function placeStripGroups() {
-  placeStartTab();
+function placeStripGroups(root = els.tabs) {
+  placeStartTab(root);
   for (const [groupId, before] of Object.entries(stripPositions())) {
-    const label = els.tabs.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
-    const target = els.tabs.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
+    const label = root.querySelector(`[data-strip-group="${CSS.escape(groupId)}"]`);
+    const target = root.querySelector(`[data-tab-id="${CSS.escape(before)}"]`);
     if (!label || !target) continue;
-    const block = [label, ...els.tabs.querySelectorAll(`[data-owner="${CSS.escape(groupId)}"]`)];
+    const block = [label, ...root.querySelectorAll(`[data-owner="${CSS.escape(groupId)}"]`)];
+    if (block.at(-1).nextElementSibling === target) continue;
     for (const node of block) target.before(node);
   }
 }

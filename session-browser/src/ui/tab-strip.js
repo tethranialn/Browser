@@ -7,8 +7,10 @@ function activeTab() {
 }
 
 function render() {
-  els.groups.replaceChildren();
-  els.tabs.replaceChildren();
+  // Both strips are built aside; only the elements that differ are swapped in afterwards.
+  const groupNodes = document.createElement("div"), tabNodes = document.createElement("div");
+  // A reused element keeps its listeners, so they must look the group up again when they fire.
+  const liveGroup = id => state.groups.find(item => item.id === id);
 
   const modern = state.settings?.design !== "legacy";
   const main = state.groups.find(item => item.type === "normal-browser");
@@ -45,7 +47,7 @@ function render() {
       const fromId = event.dataTransfer.getData("text/group-id");
       if (fromId && fromId !== group.id) run(() => api.reorderGroup({ fromId, toId: group.id }));
     });
-    els.groups.append(chip);
+    groupNodes.append(chip);
   });
 
   const group = activeGroup();
@@ -65,7 +67,7 @@ function render() {
       label.addEventListener("click", () => run(async () => {
         if (!expandedGroups.has(current.id)) {
           expandedGroups.add(current.id);
-          if (current.tabs.length) await api.activateGroup({ groupId: current.id });
+          if (liveGroup(current.id)?.tabs.length) await api.activateGroup({ groupId: current.id });
           render();
         } else {
           expandedGroups.delete(current.id);
@@ -74,7 +76,7 @@ function render() {
         }
       }));
       label.addEventListener("contextmenu", event => { event.preventDefault(); api.groupContextMenu({ groupId: current.id, place: "strip" }); });
-      els.tabs.append(label);
+      tabNodes.append(label);
     }
     if (open) current.tabs.forEach(tab => {
       const chip = document.createElement("div");
@@ -113,7 +115,8 @@ function render() {
 
       const remove = make("button", "tab-action danger", "×");
       remove.title = "Удалить вкладку и сессию";
-      remove.addEventListener("click", event => { event.stopPropagation(); run(() => deleteTabFromGroup(tab, current)); });
+      remove.addEventListener("click", event => { event.stopPropagation(); const owner = liveGroup(current.id);
+        run(() => deleteTabFromGroup(owner.tabs.find(item => item.id === tab.id), owner)); });
       actions.append(remove);
 
       if (tab.audible || tab.muted) {
@@ -145,12 +148,18 @@ function render() {
       chip.addEventListener("drop", event => {
         event.preventDefault();
         const fromId = event.dataTransfer.getData("text/tab-id");
-        if (fromId && fromId !== tab.id) reorderTabs(current, fromId, tab.id);
+        if (fromId && fromId !== tab.id) reorderTabs(liveGroup(current.id), fromId, tab.id);
       });
       if (grouped) { chip.classList.add("grouped-tab"); chip.style.setProperty("--group-color", current.color || "#64748b"); }
-      els.tabs.append(chip);
+      tabNodes.append(chip);
     });
   });
+
+  translateDom(groupNodes);
+  placeStripGroups(tabNodes);
+  translateDom(tabNodes);
+  patchChildren(els.groups, groupNodes);
+  patchChildren(els.tabs, tabNodes);
 
   const current = activeTab();
   const shownUrl = current?.currentUrl || current?.url || "";
@@ -176,6 +185,18 @@ function render() {
     els.groups.querySelector(".group-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     els.tabs.querySelector(".tab-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
+}
+
+// Keeps every element that still looks the same, so hover, scroll and animations are not reset.
+function patchChildren(container, next) {
+  const keyOf = node => node.dataset?.tabId || node.dataset?.groupId || node.dataset?.stripGroup || node.dataset?.addTo || node.className;
+  const old = new Map([...container.children].map(node => [keyOf(node), node]));
+  const wanted = [...next.children].map(node => {
+    const previous = old.get(keyOf(node));
+    return previous && previous !== node && previous.isEqualNode(node) ? previous : node;
+  });
+  for (const node of [...container.children]) if (!wanted.includes(node)) node.remove();
+  wanted.forEach((node, index) => { if (container.children[index] !== node) container.insertBefore(node, container.children[index] || null); });
 }
 
 function reorderTabs(group, fromId, toId) {

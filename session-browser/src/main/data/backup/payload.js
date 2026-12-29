@@ -18,7 +18,7 @@ const {
   importedAccountCredentials
 } = require("../../core/security");
 const { collectProfileFiles, shouldImportPartitionProfile, isSafeProfileRelativePath, profilePathCollisionKey, readVerifiedArchive, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES } = require("./utils");
-const { encryptBackupEnvelope, decryptBackupEnvelope } = require("./crypto");
+const { decryptBackupEnvelope, serializeBackup, parseBackup, writeBackupFile } = require("./crypto");
 
 // Adds this module's functions to the shared context.
 module.exports = ctx => {
@@ -143,11 +143,6 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
 
 ctx.createBackupArchive = async function createBackupArchive(destinationPath, password, selection) {
   const payload = await ctx.buildBackupPayload(selection);
-  const serializedPayload = Buffer.from(JSON.stringify(payload), "utf8");
-  const archive = await encryptBackupEnvelope(serializedPayload, password);
-  if (archive.length > ctx.MAX_BACKUP_ARCHIVE_BYTES) {
-    throw new Error("Размер подготовленного архива превышает 850 МБ. Архив не сохранён; уменьши состав выбранных данных.");
-  }
 
   const directory = path.dirname(destinationPath);
   fs.mkdirSync(directory, { recursive: true });
@@ -167,9 +162,10 @@ ctx.createBackupArchive = async function createBackupArchive(destinationPath, pa
         fs.rmSync(path.join(directory, entry.name), { force: true });
       }
     }
-    fs.writeFileSync(temporaryBackup, archive, { mode: 0o600, flag: "wx" });
-    const descriptor = fs.openSync(temporaryBackup, "r");
-    try { fs.fsyncSync(descriptor); } finally { fs.closeSync(descriptor); }
+    await writeBackupFile(temporaryBackup, serializeBackup(payload), password);
+    if (fs.statSync(temporaryBackup).size > ctx.MAX_BACKUP_ARCHIVE_BYTES) {
+      throw new Error("Размер подготовленного архива превышает 850 МБ. Архив не сохранён; уменьши состав выбранных данных.");
+    }
 
     // Verify the exact bytes that reached disk before replacing an older backup.
     const writtenArchive = fs.readFileSync(temporaryBackup);
@@ -195,7 +191,7 @@ ctx.createBackupArchive = async function createBackupArchive(destinationPath, pa
 ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, password) {
   const decodedBytes = await decryptBackupEnvelope(buffer, password, { maxOutputLength: 1100 * 1024 * 1024 });
   let decoded;
-  try { decoded = JSON.parse(decodedBytes.toString("utf8")); }
+  try { decoded = parseBackup(decodedBytes); }
   catch { throw new Error("Архив повреждён или содержит некорректные данные."); }
   if (decoded.format !== "PSB-BACKUP" || ![1, 2, 3].includes(decoded.version) || !Array.isArray(decoded.state?.groups) || !Array.isArray(decoded.accounts) || !Array.isArray(decoded.partitions)) throw new Error("Структура резервной копии не поддерживается.");
   if (decoded.state.groups.length > 500 || decoded.partitions.length > 500 || decoded.accounts.length > 10000) throw new Error("В архиве превышено допустимое количество записей.");
