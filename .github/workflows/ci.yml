@@ -4,7 +4,7 @@ on:
     branches: ["**"]
   pull_request:
 permissions:
-  contents: read
+  contents: write
 jobs:
   smoke:
     runs-on: ubuntu-latest
