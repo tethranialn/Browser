@@ -499,13 +499,6 @@ function memoryLabel(tabId) {
   return metric ? `Память: около ${Math.round(metric.memory.workingSetSize / 1024)} МБ` : "Память: нет данных";
 }
 
-function memoryLabel(tabId) {
-  const contents = ctx.getLiveWebContents(ctx.views.get(tabId));
-  if (!contents) return "Память: вкладка приостановлена";
-  const metric = app.getAppMetrics().find(item => item.pid === contents.getOSProcessId());
-  return metric ? `Память: около ${Math.round(metric.memory.workingSetSize / 1024)} МБ` : "Память: нет данных";
-}
-
 ipcMain.handle("tab:close", async (event, { tabId }) => {
   ctx.assertTrustedSender(event);
   const found = ctx.findTab(tabId);
