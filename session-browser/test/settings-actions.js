@@ -40,6 +40,8 @@ assert.match(vaultMain, /Подставить пароль/,
   "HTTP autofill must require a visible confirmation");
 assert.match(vaultMain, /frameOrigin !== origin/,
   "autofill must reject foreign-origin frames");
+assert.match(vaultMain, /location\.origin !==/,
+  "the fill script must recheck the document origin at the point of injection");
 
 assert.match(updates, /label: "Выйти и переустановить", value: "quit"/,
   "the exit-after-install choice must be visible");

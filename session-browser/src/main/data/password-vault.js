@@ -417,6 +417,7 @@ module.exports = ctx => {
     const entry = vault.entries.find(item => item.id === entryId && item.origin === origin);
     if (!entry) throw new Error("Сохранённый вход для этого адреса не найден.");
     const script = `(() => {
+      if (location.origin !== ${JSON.stringify(origin)}) return false;
       const key = ${JSON.stringify(targetKey)};
       const target = window[key];
       const passwordField = target?.passwordField;
