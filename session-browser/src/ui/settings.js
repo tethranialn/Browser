@@ -83,9 +83,15 @@ async function settingsManager() {
         { name: "showClockSeconds", label: "Показывать секунды", type: "checkbox", value: Boolean(current.showClockSeconds) },
         { name: "keepSignedIn", label: "Сохранять вход на сайты после перезапуска", type: "checkbox", value: current.keepSignedIn !== false }
       ] },
-      { title: "Аккаунты", layout: "vertical", buttons: [
-        { label: "Открыть менеджер аккаунтов", value: "accounts", fullWidth: true }
-      ] },
+      { title: "Аккаунты и пароли", layout: "vertical",
+        fields: [
+          { name: "passwordSavePromptEnabled", label: "Предлагать сохранять пароли после входа", type: "checkbox", value: current.passwordSavePromptEnabled !== false }
+        ],
+        buttons: [
+          { label: "Открыть менеджер аккаунтов", value: "accounts", fullWidth: true },
+          { label: "Открыть менеджер паролей", value: "password-vault", fullWidth: true }
+        ]
+      },
       { title: "Импорт и экспорт", layout: "vertical", buttons: [
         { label: "Экспорт данных", value: "export", fullWidth: true },
         { label: "Импорт данных", value: "import", fullWidth: true }
@@ -135,6 +141,7 @@ async function settingsManager() {
   if (result.action === "bookmarks-import") return api.importBookmarks();
   if (result.action === "default-browser") return api.setDefaultBrowser();
   if (result.action === "accounts") return accountsManager();
+  if (result.action === "password-vault") return passwordVaultManager();
   if (result.action === "permissions") return permissionsManager();
   if (result.action === "all-permissions") return allPermissionsManager();
   if (result.action === "clear-cache") {

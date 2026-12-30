@@ -250,3 +250,24 @@ body.glass .app-dialog, body.glass .widget, body.glass .player-bar, body.glass .
 body.glass .app-header { backdrop-filter: blur(14px); }
 @media (prefers-reduced-motion: reduce) { .app-page > * { animation: none !important; } }
 .tabs.locked .tab-chip { flex: 0 0 var(--locked-width) !important; }
+
+
+/* Hover must stay still. The only intentional hover feedback is a tab outline. */
+:is(.tab-chip, .group-chip, .side-item, .widget, .start-tile, .bar-bookmark,
+    .strip-group, .nav-button, .icon-button, .add-group, .add-tab):hover,
+:is(.tab-chip, .group-chip, .side-item, .widget, .start-tile, .bar-bookmark,
+    .strip-group, .nav-button, .icon-button, .add-group, .add-tab):hover * {
+  transition: none !important;
+  animation: none !important;
+}
+.group-chip:hover, .side-item:hover, .widget:hover, .start-tile:hover,
+.bar-bookmark:hover, .strip-group:hover, .nav-button:hover,
+.icon-button:hover, .add-group:hover, .add-tab:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+.tab-chip:hover {
+  transform: none !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent-soft) !important;
+}

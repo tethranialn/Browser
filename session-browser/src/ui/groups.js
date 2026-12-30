@@ -295,7 +295,7 @@ async function passwordVaultManager() {
         if (imported.imported) showToast(`Импортировано записей: ${imported.imported}.`);
       } catch (error) { showToast(error.message); }
     } else if (command === "copy") {
-      try { await api.passwordVaultCopy(current.id); showToast("Пароль скопирован в буфер обмена."); }
+      try { await api.passwordVaultCopy(current.id); showToast("Пароль скопирован; буфер очистится через 30 секунд или при блокировке хранилища."); }
       catch (error) { showToast(error.message); }
     } else if (command === "delete") {
       if (await askConfirm("Удалить пароль?", `Удалить сохранённый вход для ${current.origin}?`, true)) {
