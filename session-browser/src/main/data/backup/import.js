@@ -618,19 +618,32 @@ ipcMain.handle("bookmarks:import", async event => {
 ipcMain.handle("signins:import", async event => {
   ctx.assertTrustedSender(event);
   const source = await dialog.showOpenDialog(ctx.mainWindow, { properties: ["openFile"], filters: [{ name: "Sign-ins", extensions: ["psbc"] }] });
-  if (source.canceled) return;
+  if (source.canceled || !source.filePaths[0]) return;
   const password = await ctx.askPassword("Импорт входа на сайты", "Введите пароль файла.");
   if (!password) return;
   try {
-    const data = JSON.parse((await decryptBackupEnvelope(fs.readFileSync(source.filePaths[0]), password, { maxOutputLength: 50 * 1024 * 1024 })).toString("utf8"));
-    if (data.type !== "signins") throw new Error("Это не файл переноса входа.");
-    const known = new Set(ctx.persistentTabs().map(tab => ctx.getPartition(tab.id)));
-    let restored = 0, skipped = 0;
-    for (const [name, cookies] of Object.entries(data.profiles || {})) {
-      if (known.has(name)) restored += await applyCookies(session.fromPartition(name), cookies);
-      else skipped += 1;
+    const archive = readVerifiedArchive(source.filePaths[0], { maxBytes: ctx.MAX_BACKUP_ARCHIVE_BYTES }).data;
+    const data = JSON.parse((await decryptBackupEnvelope(archive, password, { maxOutputLength: 50 * 1024 * 1024 })).toString("utf8"));
+    if (data.type !== "signins" || !data.profiles || typeof data.profiles !== "object" || Array.isArray(data.profiles)) {
+      throw new Error("Это не файл переноса входа или структура архива повреждена.");
     }
-    await ctx.notify("Готово", `Восстановлено cookies: ${restored}. Пропущено профилей без вкладки: ${skipped}.`);
+    const entries = Object.entries(data.profiles);
+    if (entries.length > 500) throw new Error("В файле слишком много профилей для переноса.");
+    const known = new Set(ctx.persistentTabs().map(tab => ctx.getPartition(tab.id)));
+    let restored = 0, failed = 0, skipped = 0, flushFailures = 0;
+    for (const [name, cookies] of entries) {
+      if (!known.has(name)) { skipped += 1; continue; }
+      if (!Array.isArray(cookies) || cookies.length > 100000) {
+        failed += Array.isArray(cookies) ? cookies.length : 1;
+        continue;
+      }
+      const result = await applyCookies(session.fromPartition(name), cookies);
+      restored += result.imported;
+      failed += result.failed;
+      if (result.flushError) flushFailures += 1;
+    }
+    const message = `Восстановлено cookies: ${restored}. Не удалось восстановить: ${failed}. Пропущено профилей без вкладки: ${skipped}.${flushFailures ? ` Ошибок сохранения профиля: ${flushFailures}.` : ""}`;
+    await ctx.notify(failed || flushFailures ? "Перенос выполнен с ошибками" : "Готово", message);
   } catch (error) {
     await ctx.notify("Не удалось импортировать", error.message);
   }

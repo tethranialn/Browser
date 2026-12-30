@@ -19,6 +19,7 @@ const {
   recoverJsonPairTransaction
 } = require("../../core/persistence");
 const { encryptBackupEnvelope, decryptBackupEnvelope } = require("./crypto");
+const { readVerifiedArchive } = require("./utils");
 
 // Adds this module's functions to the shared context.
 module.exports = ctx => {
@@ -131,14 +132,37 @@ ipcMain.handle("signins:export", async event => {
   ctx.assertTrustedSender(event);
   const password = await ctx.askPassword("Перенос входа на сайты", "Файл даёт доступ к вашим аккаунтам. Храните его и пароль отдельно и удалите после переноса.");
   if (!password) return;
-  const target = await dialog.showSaveDialog(ctx.mainWindow, { defaultPath: "sign-ins.psbc" });
-  if (target.canceled) return;
+  const target = await dialog.showSaveDialog(ctx.mainWindow, {
+    defaultPath: "sign-ins.psbc",
+    filters: [{ name: "Sign-in transfer", extensions: ["psbc"] }]
+  });
+  if (target.canceled || !target.filePath) return;
+
   const profiles = {};
   for (const tab of ctx.persistentTabs()) {
     const name = ctx.getPartition(tab.id);
     profiles[name] ||= await collectCookies(session.fromPartition(name));
   }
-  fs.writeFileSync(target.filePath, await encryptBackupEnvelope(Buffer.from(JSON.stringify({ type: "signins", profiles })), password));
-  await ctx.notify("Готово", "На другом компьютере сначала восстановите вкладки из резервной копии, затем импортируйте этот файл.");
+  const payload = Buffer.from(JSON.stringify({ type: "signins", profiles }));
+  const maxPayloadBytes = 50 * 1024 * 1024;
+  if (payload.length > maxPayloadBytes) {
+    throw new Error("Файл переноса входа превышает 50 МБ в распакованном виде. Уменьши число профилей или перенеси полную копию браузера.");
+  }
+
+  const encrypted = await encryptBackupEnvelope(payload, password);
+  const maxArchiveBytes = Number.isFinite(ctx.MAX_BACKUP_ARCHIVE_BYTES)
+    ? ctx.MAX_BACKUP_ARCHIVE_BYTES : 850 * 1024 * 1024;
+  if (encrypted.length > maxArchiveBytes) throw new Error("Зашифрованный файл переноса превышает допустимый размер 850 МБ.");
+
+  const verifiedPayload = await decryptBackupEnvelope(encrypted, password, { maxOutputLength: maxPayloadBytes });
+  if (!verifiedPayload.equals(payload)) throw new Error("Проверка зашифрованного файла переноса не пройдена.");
+
+  let destinationPath = target.filePath;
+  if (!/\.psbc$/i.test(destinationPath)) destinationPath += ".psbc";
+  atomicWriteFileSync(destinationPath, encrypted, { backup: false, mode: 0o600 });
+  const written = readVerifiedArchive(destinationPath, { maxBytes: maxArchiveBytes, expectedSize: encrypted.length });
+  if (!written.data.equals(encrypted)) throw new Error("Файл переноса изменился после записи. Повтори экспорт.");
+
+  await ctx.notify("Готово", `Файл переноса проверен и сохранён: ${destinationPath}. На другом компьютере сначала восстанови вкладки, затем импортируй этот файл.`);
 });
 };

@@ -6,6 +6,40 @@ function activeTab() {
   return null;
 }
 
+let lastAutoScrollToken = null;
+let autoScrollFrame = 0;
+
+function keepStripItemVisible(container, item) {
+  if (!container || !item) return;
+  const containerRect = container.getBoundingClientRect();
+  const itemRect = item.getBoundingClientRect();
+  const vertical = getComputedStyle(container).flexDirection.startsWith("column");
+  if (vertical) {
+    const top = containerRect.top + container.clientTop;
+    const bottom = top + container.clientHeight;
+    if (itemRect.top < top) container.scrollTop -= top - itemRect.top;
+    else if (itemRect.bottom > bottom) container.scrollTop += itemRect.bottom - bottom;
+  } else {
+    const left = containerRect.left + container.clientLeft;
+    const right = left + container.clientWidth;
+    if (itemRect.left < left) container.scrollLeft -= left - itemRect.left;
+    else if (itemRect.right > right) container.scrollLeft += itemRect.right - right;
+  }
+}
+
+function keepActiveTabVisibleWhenSelectionChanges() {
+  const token = `${state.activeGroupId || ""}:${state.activeTabId || ""}`;
+  if (token === lastAutoScrollToken) return;
+  lastAutoScrollToken = token;
+  if (autoScrollFrame) cancelAnimationFrame(autoScrollFrame);
+  autoScrollFrame = requestAnimationFrame(() => {
+    autoScrollFrame = 0;
+    if (token !== `${state.activeGroupId || ""}:${state.activeTabId || ""}`) return;
+    keepStripItemVisible(els.groups, els.groups.querySelector(".group-chip.active"));
+    keepStripItemVisible(els.tabs, els.tabs.querySelector(".tab-chip.active"));
+  });
+}
+
 function render() {
   // Both strips are built aside; only the elements that differ are swapped in afterwards.
   const groupNodes = document.createElement("div"), tabNodes = document.createElement("div");
@@ -181,10 +215,7 @@ function render() {
   els.addTab.title = modern ? "Новая вкладка" : group ? "Добавить аккаунт в эту группу" : "Сначала создайте группу";
   translateDom(document.body);
   requestViewBounds();
-  requestAnimationFrame(() => {
-    els.groups.querySelector(".group-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    els.tabs.querySelector(".tab-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
+  keepActiveTabVisibleWhenSelectionChanges();
 }
 
 // Keeps every element that still looks the same, so hover, scroll and animations are not reset.
