@@ -46,6 +46,52 @@ function validateEntries(entries) {
   });
 }
 
+function validateNeverSaveOrigins(origins = []) {
+  if (!Array.isArray(origins) || origins.length > 2000) throw new Error("Список исключений менеджера паролей содержит слишком много сайтов.");
+  return [...new Set(origins.map(normalizeOrigin))];
+}
+
+function passwordStrength(password) {
+  const value = String(password || "");
+  const classes = [/[a-z]/.test(value), /[A-Z]/.test(value), /[0-9]/.test(value), /[^a-zA-Z0-9]/.test(value)].filter(Boolean).length;
+  const common = /^(?:password|пароль|qwerty|123456|12345678|letmein|admin|welcome)/i.test(value);
+  const repeated = /(.)\\1{3,}/u.test(value);
+  const sequence = /(?:0123|1234|2345|abcd|qwer|asdf)/i.test(value);
+  if (value.length < 12 || common || repeated || sequence || classes < 2) return "weak";
+  if (value.length >= 16 && classes >= 3) return "strong";
+  return "medium";
+}
+
+function auditPasswords(entries) {
+  const normalized = validateEntries(entries);
+  const counts = new Map();
+  for (const entry of normalized) counts.set(entry.password, (counts.get(entry.password) || 0) + 1);
+  return normalized.map(entry => {
+    const reuseCount = counts.get(entry.password) || 1;
+    return { id: entry.id, strength: passwordStrength(entry.password), reused: reuseCount > 1, reuseCount };
+  });
+}
+
+function generatePassword(options = {}) {
+  const length = Number(options.length ?? 20);
+  if (!Number.isInteger(length) || length < 12 || length > 64) throw new Error("Длина пароля должна быть от 12 до 64 символов.");
+  const sets = [
+    options.lowercase === false ? "" : "abcdefghijkmnopqrstuvwxyz",
+    options.uppercase === false ? "" : "ABCDEFGHJKLMNPQRSTUVWXYZ",
+    options.numbers === false ? "" : "23456789",
+    options.symbols === false ? "" : "!#$%&()*+,-./:;=?@[]^_{|}~"
+  ].filter(Boolean);
+  if (!sets.length) throw new Error("Выбери хотя бы один набор символов.");
+  const pool = sets.join("");
+  const chars = sets.map(set => set[crypto.randomInt(set.length)]);
+  while (chars.length < length) chars.push(pool[crypto.randomInt(pool.length)]);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
+
 async function deriveKey(password, salt, params = KDF_PARAMS) {
   const value = String(password || "");
   if (!value || value.length > 1024) throw new Error("Мастер-пароль пустой или слишком длинный.");
@@ -57,11 +103,14 @@ async function deriveKey(password, salt, params = KDF_PARAMS) {
   });
 }
 
-function encryptWithKey(key, salt, entries) {
+function encryptWithKey(key, salt, entries, neverSaveOrigins = []) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(Buffer.from(`${FORMAT}:${VERSION}`));
-  const plaintext = Buffer.from(JSON.stringify({ entries: validateEntries(entries) }), "utf8");
+  const plaintext = Buffer.from(JSON.stringify({
+    entries: validateEntries(entries),
+    neverSaveOrigins: validateNeverSaveOrigins(neverSaveOrigins)
+  }), "utf8");
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   return {
     format: FORMAT,
@@ -75,11 +124,11 @@ function encryptWithKey(key, salt, entries) {
   };
 }
 
-async function createVault(password, entries = []) {
+async function createVault(password, entries = [], neverSaveOrigins = []) {
   if (String(password || "").length < 10) throw new Error("Мастер-пароль должен содержать не менее 10 символов.");
   const salt = crypto.randomBytes(16);
   const key = await deriveKey(password, salt);
-  return { key, salt, envelope: encryptWithKey(key, salt, entries) };
+  return { key, salt, envelope: encryptWithKey(key, salt, entries, neverSaveOrigins) };
 }
 
 async function unlockVault(password, envelope) {
@@ -101,7 +150,12 @@ async function unlockVault(password, envelope) {
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const decoded = JSON.parse(plaintext.toString("utf8"));
-    return { key, salt, entries: validateEntries(decoded.entries) };
+    return {
+      key,
+      salt,
+      entries: validateEntries(decoded.entries),
+      neverSaveOrigins: validateNeverSaveOrigins(decoded.neverSaveOrigins || [])
+    };
   } catch {
     key.fill(0);
     throw new Error("Неверный мастер-пароль или повреждён файл хранилища.");
@@ -166,6 +220,7 @@ function parsePasswordCsv(text) {
 }
 
 module.exports = {
-  FORMAT, VERSION, KDF_PARAMS, normalizeOrigin, validateEntries,
+  FORMAT, VERSION, KDF_PARAMS, normalizeOrigin, validateEntries, validateNeverSaveOrigins,
+  passwordStrength, auditPasswords, generatePassword,
   createVault, unlockVault, encryptWithKey, parsePasswordCsv
 };

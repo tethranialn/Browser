@@ -3,9 +3,11 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const { commitJsonPairTransaction } = require("../src/main/core/persistence");
 const {
-  createVault, unlockVault, encryptWithKey, parsePasswordCsv, normalizeOrigin, validateEntries
+  FORMAT, VERSION, createVault, unlockVault, encryptWithKey, parsePasswordCsv,
+  normalizeOrigin, validateEntries, validateNeverSaveOrigins, auditPasswords, generatePassword
 } = require("../src/main/data/password-vault-core");
 
 (async () => {
@@ -21,9 +23,43 @@ const {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-02T00:00:00.000Z"
   }];
-  const envelope = encryptWithKey(created.key, created.salt, entries);
+  const neverSaveOrigins = validateNeverSaveOrigins(["https://example.net/path", "https://example.net"]);
+  assert.deepStrictEqual(neverSaveOrigins, ["https://example.net"]);
+  const envelope = encryptWithKey(created.key, created.salt, entries, neverSaveOrigins);
   const reopened = await unlockVault(password, envelope);
   assert.deepStrictEqual(reopened.entries, validateEntries(entries));
+  assert.deepStrictEqual(reopened.neverSaveOrigins, neverSaveOrigins);
+
+  // The previous encrypted payload contains only { entries }; unlock must still accept it.
+  const legacyIv = crypto.randomBytes(12);
+  const legacyCipher = crypto.createCipheriv("aes-256-gcm", created.key, legacyIv);
+  legacyCipher.setAAD(Buffer.from(`${FORMAT}:${VERSION}`));
+  const legacyPlaintext = Buffer.from(JSON.stringify({ entries: validateEntries(entries) }), "utf8");
+  const legacyCiphertext = Buffer.concat([legacyCipher.update(legacyPlaintext), legacyCipher.final()]);
+  const legacyEnvelope = {
+    ...envelope,
+    iv: legacyIv.toString("base64"),
+    tag: legacyCipher.getAuthTag().toString("base64"),
+    ciphertext: legacyCiphertext.toString("base64")
+  };
+  const legacyReopened = await unlockVault(password, legacyEnvelope);
+  assert.deepStrictEqual(legacyReopened.neverSaveOrigins, [], "older password-vault files must still unlock");
+
+  const reusedEntries = [
+    { ...entries[0] },
+    { ...entries[0], id: `vault_${"b".repeat(24)}`, origin: "https://other.example" }
+  ];
+  const audit = auditPasswords(reusedEntries);
+  assert.ok(audit.every(item => item.reused && item.reuseCount === 2));
+  assert.ok(audit.every(item => ["weak", "medium", "strong"].includes(item.strength)));
+  const generated = generatePassword({ length: 24 });
+  assert.equal(generated.length, 24);
+  assert.match(generated, /[a-z]/);
+  assert.match(generated, /[A-Z]/);
+  assert.match(generated, /[0-9]/);
+  assert.match(generated, /[^a-zA-Z0-9]/);
+  assert.throws(() => generatePassword({ length: 8 }), /12 до 64/);
+  assert.throws(() => validateNeverSaveOrigins(["file:///etc/passwd"]), /HTTP и HTTPS/);
   assert.notStrictEqual(envelope.ciphertext, Buffer.from(JSON.stringify({ entries })).toString("base64"));
   await assert.rejects(() => unlockVault("wrong-master-password", envelope), /Неверный мастер-пароль/);
   await assert.rejects(() => createVault("short", []), /не менее 10/);
@@ -70,6 +106,7 @@ const {
 
   created.key.fill(0);
   reopened.key.fill(0);
+  legacyReopened.key.fill(0);
   console.log("password vault: ok");
 })().catch(error => {
   console.error(error);

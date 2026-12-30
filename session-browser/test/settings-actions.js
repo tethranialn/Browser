@@ -9,7 +9,7 @@ const vaultUi = fs.readFileSync(path.join(src, "ui", "groups.js"), "utf8");
 const updates = fs.readFileSync(path.join(src, "main", "features", "updates.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.49.1", "package version must match this patch");
+assert.equal(pkg.version, "0.50.0", "package version must match this patch");
 const importExport = settings.match(/\{ title: "Импорт и экспорт", layout: "vertical", buttons: \[([\s\S]*?)\] \}/);
 assert.ok(importExport, "a dedicated Import and Export settings tab must exist");
 for (const action of ["export", "import", "vault-import-csv", "signins-export", "signins-import", "bookmarks-import"]) {
@@ -29,6 +29,17 @@ assert.match(vaultUi, /if \(initialCommand === "import"\)[\s\S]*?api\.passwordVa
   "the centralized CSV import action must be handled after vault unlock");
 assert.doesNotMatch(vaultUi, /Импортировать CSV из другого браузера/,
   "the CSV import button must not remain duplicated in the password manager");
+assert.match(settings, /passwordVaultAutofillEnabled/,
+  "password-manager autofill must be independently configurable");
+assert.match(vaultUi, /passwordVaultGenerate\(/,
+  "the password generator must be available from the password manager");
+assert.match(vaultUi, /passwordVaultNeverSites\(\)/,
+  "the never-save site list must be manageable");
+const vaultMain = fs.readFileSync(path.join(src, "main", "data", "password-vault.js"), "utf8");
+assert.match(vaultMain, /Подставить пароль/,
+  "HTTP autofill must require a visible confirmation");
+assert.match(vaultMain, /frameOrigin !== origin/,
+  "autofill must reject foreign-origin frames");
 
 assert.match(updates, /label: "Выйти и переустановить", value: "quit"/,
   "the exit-after-install choice must be visible");

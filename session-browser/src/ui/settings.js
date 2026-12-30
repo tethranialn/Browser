@@ -85,7 +85,8 @@ async function settingsManager() {
       ] },
       { title: "Аккаунты и пароли", layout: "vertical",
         fields: [
-          { name: "passwordSavePromptEnabled", label: "Предлагать сохранять пароли после входа", type: "checkbox", value: current.passwordSavePromptEnabled !== false }
+          { name: "passwordSavePromptEnabled", label: "Предлагать сохранять пароли после входа", type: "checkbox", value: current.passwordSavePromptEnabled !== false },
+          { name: "passwordVaultAutofillEnabled", label: "Подстановка из менеджера паролей в меню сайта", type: "checkbox", value: current.passwordVaultAutofillEnabled !== false }
         ],
         buttons: [
           { label: "Открыть менеджер аккаунтов", value: "accounts", fullWidth: true },

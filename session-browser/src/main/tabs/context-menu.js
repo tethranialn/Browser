@@ -28,7 +28,7 @@ ctx.installContextMenu = function installContextMenu(targetWebContents, tabId, o
       buttons: [{ label: "Подождать", value: null }, { label: "Перезагрузить", value: "reload", primary: true }] });
     if (answer && !targetWebContents.isDestroyed()) { targetWebContents.forcefullyCrashRenderer(); targetWebContents.reload(); }
   });
-  targetWebContents.on("context-menu", (_event, params) => {
+  targetWebContents.on("context-menu", async (_event, params) => {
     const found = ctx.findTab(tabId);
     const account = found?.tab.accountId ? ctx.findAccount(found.tab.accountId) : null;
     const english = ctx.state.settings?.language === "en";
@@ -51,6 +51,38 @@ ctx.installContextMenu = function installContextMenu(targetWebContents, tabId, o
           Object.defineProperty(window, ${JSON.stringify(credentialTargetKey)}, {
             value: target, configurable: true, enumerable: false, writable: false
           });
+          return true;
+        })()`).catch(() => false)
+      : Promise.resolve(false);
+    const vaultTargetKey = `__psb_vault_target_${crypto.randomBytes(12).toString("hex")}`;
+    const captureVaultTarget = editableField && ["input-password", "input-text", "input-email"].includes(controlType)
+      && credentialFrame && !credentialFrame.isDestroyed()
+      ? credentialFrame.executeJavaScript(`(() => {
+          let active = document.activeElement;
+          while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+          if (!(active instanceof HTMLInputElement) || !active.isConnected || active.disabled || active.readOnly) return false;
+          const type = String(active.type || "text").toLowerCase();
+          if (!["password", "text", "email"].includes(type)) return false;
+          const form = active.form || active.closest("form");
+          if (!form && type !== "password") return false;
+          const root = form || active.parentElement;
+          if (!root) return false;
+          const passwords = type === "password" ? [active]
+            : [...root.querySelectorAll('input[type="password"]')].filter(field => field.isConnected && !field.disabled && !field.readOnly);
+          if (passwords.length !== 1) return false;
+          const passwordField = passwords[0];
+          const candidates = [...(form || root).querySelectorAll("input")].filter(field =>
+            field !== passwordField && field.isConnected && !field.disabled && !field.readOnly
+            && ["text", "email"].includes(String(field.type || "text").toLowerCase()));
+          const usernameField = candidates.find(field => field.autocomplete === "username")
+            || candidates.find(field => String(field.type).toLowerCase() === "email")
+            || candidates.find(field => /user|login|account/i.test(String(field.name || "") + " " + String(field.id || "")))
+            || (candidates.length === 1 ? candidates[0] : null);
+          if (type !== "password" && active !== usernameField) return false;
+          Object.defineProperty(window, ${JSON.stringify(vaultTargetKey)}, {
+            value: { passwordField, usernameField }, configurable: true, enumerable: false, writable: false
+          });
+          setTimeout(() => { try { delete window[${JSON.stringify(vaultTargetKey)}]; } catch {} }, 30000);
           return true;
         })()`).catch(() => false)
       : Promise.resolve(false);
@@ -105,6 +137,14 @@ ctx.installContextMenu = function installContextMenu(targetWebContents, tabId, o
       })()`, true).catch(() => false);
       if (!ok) await ctx.notify("Плавающее окно", "На странице не нашлось видео, которое можно открепить. Запустите его и попробуйте ещё раз.");
     } });
+    if (editableField && typeof ctx.passwordVaultContextMenuItem === "function") {
+      try {
+        const vaultItem = await ctx.passwordVaultContextMenuItem({
+          tabId, targetFrame: credentialFrame, targetKey: vaultTargetKey, targetCaptured: captureVaultTarget
+        });
+        if (vaultItem) template.push({ type: "separator" }, vaultItem);
+      } catch {}
+    }
     Menu.buildFromTemplate(template).popup({ window: ctx.mainWindow, frame: params.frame || undefined });
   });
 };

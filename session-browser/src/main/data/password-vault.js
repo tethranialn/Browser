@@ -5,14 +5,14 @@ const crypto = require("node:crypto");
 const { atomicWriteFileSync } = require("../core/persistence");
 const {
   FORMAT, VERSION, KDF_PARAMS, normalizeOrigin, validateEntries,
-  createVault, unlockVault, encryptWithKey, parsePasswordCsv
+  auditPasswords, generatePassword, createVault, unlockVault, encryptWithKey, parsePasswordCsv
 } = require("./password-vault-core");
 
 const IDLE_LOCK_MS = 10 * 60 * 1000;
 const MAX_VAULT_BYTES = 20 * 1024 * 1024;
 
 module.exports = ctx => {
-  const vault = { key: null, salt: null, entries: [], lastActivity: 0, lockTimer: null };
+  const vault = { key: null, salt: null, entries: [], neverSaveOrigins: [], lastActivity: 0, lockTimer: null };
   let clipboardCopyTimer = null;
   let copiedPassword = null;
   const vaultFile = () => path.join(ctx.STATE_DIR, "password-vault.json");
@@ -36,6 +36,16 @@ module.exports = ctx => {
     copiedPassword = null;
   }
 
+  function copyPasswordToClipboard(value) {
+    const password = String(value || "");
+    if (!password || password.length > 4096) throw new Error("Пароль пустой или превышает допустимую длину.");
+    clearCopiedPassword();
+    clipboard.writeText(password);
+    copiedPassword = password;
+    clipboardCopyTimer = setTimeout(clearCopiedPassword, 30 * 1000);
+    clipboardCopyTimer.unref?.();
+  }
+
   function lockVault() {
     cancelLockTimer();
     clearCopiedPassword();
@@ -43,6 +53,7 @@ module.exports = ctx => {
     vault.key = null;
     vault.salt = null;
     vault.entries = [];
+    vault.neverSaveOrigins = [];
     vault.lastActivity = 0;
   }
 
@@ -111,8 +122,9 @@ module.exports = ctx => {
 
   function safeEntries() {
     touchVault();
+    const audit = new Map(auditPasswords(vault.entries).map(item => [item.id, item]));
     return vault.entries.map(({ id, origin, title, username, createdAt, updatedAt }) => ({
-      id, origin, title, username, createdAt, updatedAt
+      id, origin, title, username, createdAt, updatedAt, ...audit.get(id)
     }));
   }
 
@@ -129,7 +141,7 @@ module.exports = ctx => {
 
   function persistEntries() {
     touchVault();
-    const envelope = encryptWithKey(vault.key, vault.salt, vault.entries);
+    const envelope = encryptWithKey(vault.key, vault.salt, vault.entries, vault.neverSaveOrigins);
     writeEnvelope(envelope);
   }
 
@@ -192,6 +204,7 @@ module.exports = ctx => {
     vault.key = created.key;
     vault.salt = created.salt;
     vault.entries = [];
+    vault.neverSaveOrigins = [];
     vault.lastActivity = Date.now();
     touchVault();
     return status();
@@ -206,6 +219,7 @@ module.exports = ctx => {
     vault.key = decoded.key;
     vault.salt = decoded.salt;
     vault.entries = decoded.entries;
+    vault.neverSaveOrigins = decoded.neverSaveOrigins || [];
     vault.lastActivity = Date.now();
     touchVault();
     return status();
@@ -244,19 +258,45 @@ module.exports = ctx => {
     touchVault();
     const entry = vault.entries.find(item => item.id === id);
     if (!entry) throw new Error("Запись менеджера паролей не найдена.");
-    clearCopiedPassword();
-    copiedPassword = entry.password;
-    clipboard.writeText(copiedPassword);
-    clipboardCopyTimer = setTimeout(clearCopiedPassword, 30 * 1000);
-    clipboardCopyTimer.unref?.();
+    copyPasswordToClipboard(entry.password);
     return true;
+  });
+
+  ipcMain.handle("vault:generate", (event, options) => {
+    ctx.assertTrustedSender(event);
+    touchVault();
+    return generatePassword(options || {});
+  });
+
+  ipcMain.handle("vault:copy-generated", (event, password) => {
+    ctx.assertTrustedSender(event);
+    touchVault();
+    copyPasswordToClipboard(password);
+    return true;
+  });
+
+  ipcMain.handle("vault:never-sites-list", event => {
+    ctx.assertTrustedSender(event);
+    touchVault();
+    return [...vault.neverSaveOrigins];
+  });
+
+  ipcMain.handle("vault:never-sites-remove", (event, origin) => {
+    ctx.assertTrustedSender(event);
+    touchVault();
+    const normalized = normalizeOrigin(origin);
+    const previous = vault.neverSaveOrigins;
+    vault.neverSaveOrigins = previous.filter(item => item !== normalized);
+    try { persistEntries(); }
+    catch (error) { vault.neverSaveOrigins = vault.key ? previous : []; throw error; }
+    return [...vault.neverSaveOrigins];
   });
 
   ipcMain.handle("vault:change-master-password", async (event, newPassword) => {
     ctx.assertTrustedSender(event);
     touchVault();
     if (String(newPassword || "").length < 10) throw new Error("Новый мастер-пароль должен содержать не менее 10 символов.");
-    const created = await createVault(newPassword, vault.entries);
+    const created = await createVault(newPassword, vault.entries, vault.neverSaveOrigins);
     writeEnvelope(created.envelope);
     vault.key?.fill(0);
     vault.key = created.key;
@@ -306,6 +346,112 @@ module.exports = ctx => {
     return { imported, skipped: 0 };
   });
 
+  ctx.passwordVaultContextMenuItem = async ({ tabId, targetFrame, targetKey, targetCaptured }) => {
+    if (!vault.key || ctx.state.settings?.passwordVaultAutofillEnabled === false) return null;
+    const found = ctx.findTab(tabId);
+    if (!found || ctx.state.activeTabId !== tabId || !targetFrame || targetFrame.isDestroyed()) return null;
+    const contents = ctx.getLiveWebContents(ctx.views.get(tabId));
+    if (!contents || contents.isDestroyed()) return null;
+    let page;
+    try { page = new URL(contents.getURL()); } catch { return null; }
+    if (!["http:", "https:"].includes(page.protocol)) return null;
+    const origin = normalizeOrigin(page.href);
+    let frameOrigin;
+    try { frameOrigin = await targetFrame.executeJavaScript("location.origin"); } catch { return null; }
+    if (frameOrigin !== origin || !(await targetCaptured)) return null;
+
+    touchVault();
+    const matches = vault.entries.filter(item => item.origin === origin);
+    if (!matches.length) return null;
+    const preferredAccount = ctx.findAccount(found.tab.accountId || found.group.accountId);
+    const preferredUsername = String(preferredAccount?.email || "").trim().toLocaleLowerCase();
+    if (preferredUsername) {
+      matches.sort((a, b) => Number(b.username.toLocaleLowerCase() === preferredUsername)
+        - Number(a.username.toLocaleLowerCase() === preferredUsername));
+    }
+    const english = ctx.state.settings?.language === "en";
+    return {
+      label: english ? "Fill from Password Manager" : "Подставить из менеджера паролей",
+      submenu: matches.map(item => ({
+        label: item.username || (english ? "(no username)" : "(без логина)"),
+        click: () => ctx.passwordVaultFillEntry({ tabId, targetFrame, targetKey, entryId: item.id, origin })
+          .catch(error => ctx.mainWindow?.webContents.send("app:toast", error.message))
+      }))
+    };
+  };
+
+  ctx.passwordVaultFillEntry = async ({ tabId, targetFrame, targetKey, entryId, origin }) => {
+    const found = ctx.findTab(tabId);
+    if (!found || ctx.state.activeTabId !== tabId || !targetFrame || targetFrame.isDestroyed()
+      || ctx.state.settings?.passwordVaultAutofillEnabled === false) {
+      throw new Error("Вкладка или поле ввода больше не доступны.");
+    }
+    const contents = ctx.getLiveWebContents(ctx.views.get(tabId));
+    if (!contents || contents.isDestroyed()) throw new Error("Сначала открой вкладку.");
+    const verifyTarget = async () => {
+      let page, frameOrigin;
+      try { page = new URL(contents.getURL()); } catch { throw new Error("Не удалось проверить адрес страницы."); }
+      if (!["http:", "https:"].includes(page.protocol) || normalizeOrigin(page.href) !== origin) {
+        throw new Error("Адрес страницы изменился. Открой меню ещё раз.");
+      }
+      try { frameOrigin = await targetFrame.executeJavaScript("location.origin"); }
+      catch { throw new Error("Поле ввода больше недоступно."); }
+      if (frameOrigin !== origin) throw new Error("Подстановка в чужие встроенные рамки запрещена.");
+      return page;
+    };
+    let page = await verifyTarget();
+    if (page.protocol === "http:") {
+      const confirmed = await ctx.showInternalDialog({
+        title: "Незащищённое соединение",
+        message: "Этот сайт использует HTTP. Пароль будет передан по незашифрованному соединению. Продолжить только на доверенном сайте?",
+        buttons: [
+          { label: "Отмена", value: null },
+          { label: "Подставить пароль", value: "continue", primary: true }
+        ]
+      });
+      if (confirmed !== "continue") return false;
+      page = await verifyTarget();
+    }
+
+    touchVault();
+    const entry = vault.entries.find(item => item.id === entryId && item.origin === origin);
+    if (!entry) throw new Error("Сохранённый вход для этого адреса не найден.");
+    const script = `(() => {
+      const key = ${JSON.stringify(targetKey)};
+      const target = window[key];
+      const passwordField = target?.passwordField;
+      const usernameField = target?.usernameField;
+      try {
+        if (!(passwordField instanceof HTMLInputElement) || !passwordField.isConnected
+          || passwordField.disabled || passwordField.readOnly || String(passwordField.type).toLowerCase() !== "password") return false;
+        const formOf = field => field?.form || field?.closest("form") || null;
+        const passwordForm = formOf(passwordField);
+        if (usernameField) {
+          if (!(usernameField instanceof HTMLInputElement) || !usernameField.isConnected
+            || usernameField.disabled || usernameField.readOnly || usernameField === passwordField
+            || formOf(usernameField) !== passwordForm
+            || !["text", "email", "search", "tel", "url"].includes(String(usernameField.type).toLowerCase())) return false;
+        }
+        const setValue = (field, value) => {
+          const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+          if (setter) setter.call(field, value); else field.value = value;
+          try { field.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: value })); }
+          catch { field.dispatchEvent(new Event("input", { bubbles: true, composed: true })); }
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        if (usernameField) setValue(usernameField, ${JSON.stringify(entry.username)});
+        setValue(passwordField, ${JSON.stringify(entry.password)});
+        return true;
+      } finally {
+        try { delete window[key]; } catch {}
+      }
+    })()`;
+    const filled = await targetFrame.executeJavaScript(script, true);
+    if (!filled) throw new Error("Поле входа изменилось или больше недоступно. Открой контекстное меню ещё раз.");
+    ctx.mainWindow?.webContents.send("app:toast", "Данные входа подставлены.");
+    return true;
+  };
+
   // Credentials are captured only on explicit form submission, never on every keystroke.
   // The vault must already be unlocked; a site cannot silently create or unlock it.
   const candidatePrompts = new Map();
@@ -320,7 +466,7 @@ module.exports = ctx => {
     try { origin = normalizeOrigin(candidate.url); } catch { return; }
     let pageOrigin;
     try { pageOrigin = normalizeOrigin(contents.getURL()); } catch { return; }
-    if (origin !== pageOrigin) return;
+    if (origin !== pageOrigin || vault.neverSaveOrigins.includes(origin)) return;
     const username = String(candidate.username || "").trim().slice(0, 254);
     const password = String(candidate.password || "");
     if (!password || password.length > 4096) return;
@@ -334,9 +480,28 @@ module.exports = ctx => {
       message: `${origin}${username ? `\nЛогин: ${username}` : ""}\nПароль сохранится в зашифрованном хранилище. Страница сайта не получит доступ к другим записям.`,
       buttons: [
         { label: "Не сейчас", value: null },
+        { label: "Никогда для сайта", value: "never" },
         { label: existing ? "Обновить пароль" : "Сохранить пароль", value: "save", primary: true }
       ]
     }).then(answer => {
+      if (answer === "never") {
+        if (!vault.key || contents.isDestroyed()) return;
+        let currentOrigin;
+        try { currentOrigin = normalizeOrigin(contents.getURL()); } catch { return; }
+        if (currentOrigin !== origin) return;
+        const previous = vault.neverSaveOrigins;
+        if (!previous.includes(origin)) {
+          vault.neverSaveOrigins = [...previous, origin];
+          try {
+            persistEntries();
+            ctx.mainWindow?.webContents.send("app:toast", "Предложения сохранения отключены для этого сайта.");
+          } catch (error) {
+            vault.neverSaveOrigins = vault.key ? previous : [];
+            ctx.mainWindow?.webContents.send("app:toast", `Не удалось добавить сайт в исключения: ${error.message}`);
+          }
+        }
+        return;
+      }
       if (answer !== "save" || !vault.key || contents.isDestroyed()) return;
       let currentOrigin;
       try { currentOrigin = normalizeOrigin(contents.getURL()); } catch { return; }

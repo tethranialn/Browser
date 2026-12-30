@@ -201,6 +201,7 @@ async function accountsManager() {
 
 async function passwordVaultManager(initialCommand = null) {
   let status = await api.passwordVaultStatus();
+  let searchQuery = "";
   if (!status.configured) {
     const setup = await showDialog({
       title: "Создать менеджер паролей",
@@ -246,20 +247,35 @@ async function passwordVaultManager(initialCommand = null) {
       if (!(await api.passwordVaultStatus()).unlocked) continue;
       return;
     }
+    const query = searchQuery.toLocaleLowerCase();
+    const filtered = query ? entries.filter(item =>
+      [item.origin, item.title, item.username].some(value => String(value || "").toLocaleLowerCase().includes(query))
+    ) : entries;
     const options = [
-      { value: "", label: entries.length ? "Выбери сохранённый вход" : "Сохранённых паролей пока нет" },
-      ...entries.map(item => ({ value: item.id, label: `${item.title} · ${item.username || "без логина"}` }))
+      { value: "", label: filtered.length ? "Выбери сохранённый вход" : "Совпадений нет" },
+      ...filtered.map(item => {
+        const badges = [
+          item.strength === "weak" ? "⚠ слабый" : "",
+          item.reused ? `повторяется ×${item.reuseCount}` : ""
+        ].filter(Boolean);
+        return { value: item.id, label: `${item.title} · ${item.username || "без логина"}${badges.length ? ` · ${badges.join(", ")}` : ""}` };
+      })
     ];
     const action = await showDialog({
       title: "Менеджер паролей",
-      message: `Зашифрованное хранилище разблокировано. Записей: ${entries.length}. Оно автоматически блокируется через 10 минут бездействия. Пароли не передаются интерфейсу — их можно скопировать в буфер обмена.`,
+      message: `Зашифрованное хранилище разблокировано. Записей: ${entries.length}. Автоблокировка через 10 минут. Пароли не передаются интерфейсу.`,
       sections: [
+        { title: "Поиск", fields: [{ name: "query", label: "Сайт, адрес или логин", value: searchQuery }], buttons: [
+          { label: "Найти", value: "search", fullWidth: true }
+        ] },
         { title: "Сохранённые входы", fields: [{ name: "entryId", label: "Сайт и логин", type: "select", options, value: "" }] },
         { title: "Управление", layout: "vertical", buttons: [
           { label: "Добавить пароль", value: "add", primary: true, fullWidth: true },
+          { label: "Генератор паролей", value: "generate", fullWidth: true },
           { label: "Скопировать выбранный пароль", value: "copy", fullWidth: true },
           { label: "Изменить выбранную запись", value: "edit", fullWidth: true },
           { label: "Удалить выбранную запись", value: "delete", danger: true, fullWidth: true },
+          { label: "Никогда не сохранять для сайта…", value: "never-sites", fullWidth: true },
           { label: "Изменить мастер-пароль", value: "change-master", fullWidth: true },
           { label: "Заблокировать хранилище", value: "lock", fullWidth: true }
         ] }
@@ -267,9 +283,56 @@ async function passwordVaultManager(initialCommand = null) {
     });
     if (!action) return;
     const command = typeof action === "string" ? action : action.action;
+    if (command === "search") {
+      searchQuery = String(action.values?.query || "").trim().slice(0, 254);
+      if (searchQuery && !entries.some(item =>
+        [item.origin, item.title, item.username].some(value => String(value || "").toLocaleLowerCase().includes(searchQuery.toLocaleLowerCase()))
+      )) showToast("Ничего не найдено.");
+      continue;
+    }
+    if (command === "never-sites") {
+      try {
+        const origins = await api.passwordVaultNeverSites();
+        if (!origins.length) { showToast("Список исключений пуст."); continue; }
+        const result = await showDialog({
+          title: "Никогда не сохранять для сайта",
+          message: "Для выбранных адресов браузер не будет предлагать сохранить или обновить пароль.",
+          fields: [{ name: "origin", label: "Сайт", type: "select", options: origins.map(origin => ({ value: origin, label: origin })) }],
+          buttons: [{ label: "Назад", value: null }, { label: "Убрать исключение", value: "remove", danger: true, primary: true }]
+        });
+        if (result?.action === "remove" && result.values?.origin) {
+          await api.passwordVaultNeverRemove(result.values.origin);
+          showToast("Сайт удалён из списка исключений.");
+        }
+      } catch (error) { showToast(error.message); }
+      continue;
+    }
+    if (command === "generate") {
+      const settings = await showDialog({
+        title: "Генератор паролей",
+        message: "Создаётся случайный пароль с буквами разного регистра, цифрами и символами.",
+        fields: [{ name: "length", label: "Длина (12–64)", type: "number", min: 12, max: 64, value: 20 }],
+        buttons: [{ label: "Отмена", value: null }, { label: "Создать", value: "generate", primary: true }]
+      });
+      if (!settings) continue;
+      try {
+        const generated = await api.passwordVaultGenerate({ length: Number(settings.values?.length) || 20 });
+        const result = await showDialog({
+          title: "Сгенерированный пароль",
+          message: "Сохрани его в записи сайта или скопируй. Буфер обмена очистится через 30 секунд.",
+          fields: [{ name: "password", label: "Пароль", type: "password", value: generated, maxLength: 64 }],
+          buttons: [{ label: "Готово", value: null }, { label: "Скопировать", value: "copy", primary: true }]
+        });
+        if (result?.action === "copy") {
+          await api.passwordVaultCopyGenerated(generated);
+          showToast("Пароль скопирован; буфер очистится через 30 секунд или при блокировке хранилища.");
+        }
+      } catch (error) { showToast(error.message); }
+      continue;
+    }
+
     const selected = typeof action === "object" ? action.values?.entryId : "";
     const current = entries.find(item => item.id === selected);
-
     if (command === "lock") {
       await api.passwordVaultLock();
       showToast("Менеджер паролей заблокирован.");

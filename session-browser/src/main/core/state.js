@@ -35,6 +35,8 @@ ctx.normalizeSettings = function normalizeSettings(input = {}) {
     theme: ["light", "system"].includes(input.theme) ? input.theme : "dark",
     zoom: Math.min(1.5, Math.max(0.75, Number(input.zoom) || 1)),
     language: input.language === "en" ? "en" : "ru",
+    passwordSavePromptEnabled: input.passwordSavePromptEnabled !== false,
+    passwordVaultAutofillEnabled: input.passwordVaultAutofillEnabled !== false,
     searchEngine: ctx.ENGINES.includes(input.searchEngine) ? input.searchEngine : "",
     anonymousSearchEngine: ctx.ENGINES.includes(input.anonymousSearchEngine) ? input.anonymousSearchEngine : "duckduckgo",
     newTabPage: ["blank", "url"].includes(input.newTabPage) ? input.newTabPage : "search",

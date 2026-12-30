@@ -42,6 +42,7 @@ ctx.DEFAULT_SETTINGS = {
   panelPosition: "top", hidePanelOnStartup: false,
   design: "new", sidebarEnabled: true, playerEnabled: true, showWidgets: true, note: "", showBookmarksBar: true,
   showClock: true, showClockSeconds: false, showBattery: false, checkUpdatesOnStart: true,
+  passwordSavePromptEnabled: true, passwordVaultAutofillEnabled: true,
   customColors: false, bgColor: "#111318", topBarColor: "#0f1116", panelColor: "#171a20", buttonColor: "#282e39", textColor: "#edf0f5", mutedColor: "#929baa", lineColor: "#303641", gradientFrom: "#1b1f3a", gradientTo: "#6b4fa0",
   uiFont: "", uiFontSize: 13, tabOutline: true, animations: true, glass: false, hiddenButtons: [], keepSignedIn: true,
   saveStartTilesPosition: true, startTiles: [], startTileOrder: [],
