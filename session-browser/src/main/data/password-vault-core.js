@@ -55,7 +55,7 @@ function passwordStrength(password) {
   const value = String(password || "");
   const classes = [/[a-z]/.test(value), /[A-Z]/.test(value), /[0-9]/.test(value), /[^a-zA-Z0-9]/.test(value)].filter(Boolean).length;
   const common = /^(?:password|пароль|qwerty|123456|12345678|letmein|admin|welcome)/i.test(value);
-  const repeated = /(.)\\1{3,}/u.test(value);
+  const repeated = /(.)\1{3,}/u.test(value);
   const sequence = /(?:0123|1234|2345|abcd|qwer|asdf)/i.test(value);
   if (value.length < 12 || common || repeated || sequence || classes < 2) return "weak";
   if (value.length >= 16 && classes >= 3) return "strong";

@@ -7,7 +7,7 @@ const crypto = require("node:crypto");
 const { commitJsonPairTransaction } = require("../src/main/core/persistence");
 const {
   FORMAT, VERSION, createVault, unlockVault, encryptWithKey, parsePasswordCsv,
-  normalizeOrigin, validateEntries, validateNeverSaveOrigins, auditPasswords, generatePassword
+  normalizeOrigin, validateEntries, validateNeverSaveOrigins, passwordStrength, auditPasswords, generatePassword
 } = require("../src/main/data/password-vault-core");
 
 (async () => {
@@ -52,6 +52,7 @@ const {
   const audit = auditPasswords(reusedEntries);
   assert.ok(audit.every(item => item.reused && item.reuseCount === 2));
   assert.ok(audit.every(item => ["weak", "medium", "strong"].includes(item.strength)));
+  assert.equal(passwordStrength("aaaaaaaaaaaaA1!"), "weak", "long repeated-character passwords are weak");
   const generated = generatePassword({ length: 24 });
   assert.equal(generated.length, 24);
   assert.match(generated, /[a-z]/);
