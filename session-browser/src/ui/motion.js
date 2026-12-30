@@ -1,60 +1,8 @@
-// Smooth movement: dragged items make room for each other, the rest glides into place.
+// Drag motion is limited to an explicit drag gesture; ordinary renders stay still.
 const SORTABLE = ".tab-chip, .group-chip, .side-item, .bar-bookmark, .bookmark-row, .nav-button[draggable=true]";
-const MOVING = "#groups > *, .side-strip > *, .bar-bookmarks > *, .bookmarks-page .app-page-content > *, .widgets > *";
-
 const motionOn = () => !document.body.classList.contains("no-animations") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-const activeGlides = new WeakMap();
-const glide = (element, frames, duration = 200) => {
-  activeGlides.get(element)?.cancel();
-  const animation = element.animate(frames, { duration, easing: "cubic-bezier(.2, .8, .2, 1)" });
-  activeGlides.set(element, animation);
-  animation.addEventListener("finish", () => {
-    if (activeGlides.get(element) === animation) activeGlides.delete(element);
-  }, { once: true });
-  return animation;
-};
-
-// Elements may be rebuilt on every render, so they are recognised by what they show.
-const motionKey = element => `${element.parentElement.id || element.parentElement.className}|${element.dataset.tabId || element.dataset.id || element.dataset.groupId || element.title || element.textContent}`;
-let places = new Map();
-function measure() {
-  return new Map([...document.querySelectorAll(MOVING)].map(element => [motionKey(element), { element, rect: element.getBoundingClientRect() }]));
-}
-function settle() {
-  const next = measure();
-  if (motionOn()) {
-    for (const [key, { element, rect }] of next) {
-      const before = places.get(key)?.rect;
-      if (!rect.width) continue;
-      if (!before) { if (places.size) glide(element, [{ opacity: 0, transform: "scale(.85)" }, { opacity: 1, transform: "none" }]); }
-      else if (Math.abs(before.x - rect.x) > 1 || Math.abs(before.y - rect.y) > 1) glide(element, [{ translate: `${before.x - rect.x}px ${before.y - rect.y}px` }, { translate: "0 0" }]);
-    }
-    // A closed tab or collapsed group fades out where it was.
-    for (const [key, { element, rect }] of places) {
-      if (next.has(key) || element.isConnected || !rect.width) continue;
-      const ghost = element.cloneNode(true);
-      Object.assign(ghost.style, { position: "fixed", left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px`, margin: 0, pointerEvents: "none" });
-      ghost.removeAttribute("id");
-      ghost.className += " motion-ghost";
-      document.body.append(ghost);
-      glide(ghost, [{ opacity: 1 }, { opacity: 0, transform: "scale(.8)" }], 160).onfinish = () => ghost.remove();
-    }
-  }
-  places = next;
-}
-let settleFrame = 0;
-const scheduleSettle = () => {
-  if (settleFrame) return;
-  settleFrame = requestAnimationFrame(() => {
-    settleFrame = 0;
-    settle();
-  });
-};
-new MutationObserver(records => {
-  if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains("motion-ghost")))) scheduleSettle();
-}).observe(document.body, { childList: true, subtree: true });
-addEventListener("resize", () => { places = measure(); });
-
+// Layout changes are intentionally not animated. The old FLIP observer treated
+// normal widget refreshes and group renders as movement, causing visible jitter.
 // Drag and drop: neighbours move aside while the pointer is over the list.
 let drag = null;
 let replaying = false;

@@ -36,6 +36,9 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
   const includePasswords = includeAccounts && selection.includePasswords === true;
   const includeSettings = selection.includeSettings === true;
   const includeSessionData = selection.includeSessionData === true && includeGroups && includeTabs;
+  const includePasswordVault = selection.includePasswordVault === true;
+  const passwordVault = includePasswordVault ? ctx.passwordVaultExportEnvelope() : null;
+  if (includePasswordVault && !passwordVault) throw new Error("Менеджер паролей ещё не создан; нечего добавлять в резервную копию.");
   const selectedGroupIds = ctx.selectedIds(selection, "groupIds", ctx.state.groups.map(group => group.id));
   const selectedTabIds = ctx.selectedIds(selection, "tabIds", ctx.state.groups.flatMap(group => group.tabs.filter(tab => !tab.anonymous).map(tab => tab.id)));
   const selectedAccountIds = ctx.selectedIds(selection, "accountIds", ctx.accounts.map(account => account.id));
@@ -124,7 +127,7 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
     version: 3,
     exportedAt: new Date().toISOString(),
     selection: {
-      includeGroups, includeTabs, includeAccounts, includePasswords, includeSettings, includeSessionData,
+      includeGroups, includeTabs, includeAccounts, includePasswords, includeSettings, includeSessionData, includePasswordVault,
       groupIds: exportedGroups.map(group => group.id),
       tabIds: exportedGroups.flatMap(group => (group.tabs || []).map(tab => tab.id)),
       accountIds: portableAccounts.map(account => account.id)
@@ -137,6 +140,7 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
     },
     state: exportedState,
     accounts: portableAccounts,
+    passwordVault,
     partitions
   };
 };
@@ -194,6 +198,7 @@ ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, pas
   try { decoded = parseBackup(decodedBytes); }
   catch { throw new Error("Архив повреждён или содержит некорректные данные."); }
   if (decoded.format !== "PSB-BACKUP" || ![1, 2, 3].includes(decoded.version) || !Array.isArray(decoded.state?.groups) || !Array.isArray(decoded.accounts) || !Array.isArray(decoded.partitions)) throw new Error("Структура резервной копии не поддерживается.");
+  if (decoded.passwordVault != null) ctx.passwordVaultValidateEnvelope(decoded.passwordVault);
   if (decoded.state.groups.length > 500 || decoded.partitions.length > 500 || decoded.accounts.length > 10000) throw new Error("В архиве превышено допустимое количество записей.");
   const tabIds = new Set(), groupIds = new Set();
   for (const group of decoded.state.groups) {
@@ -296,7 +301,7 @@ ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, pas
     settings: ctx.normalizeSettings(decoded.state.settings),
     permissions: normalizePermissionRules(decoded.state.permissions, permissionKeys)
   };
-  return { restoredState, restoredAccounts, accountPasswords, partitions: decoded.partitions };
+  return { restoredState, restoredAccounts, accountPasswords, partitions: decoded.partitions, passwordVault: decoded.passwordVault || null };
 };
 
 ctx.backupConflictMode = function backupConflictMode(selection = {}) {
@@ -344,7 +349,8 @@ ipcMain.handle("backup:inventory", event => {
       type: group.type || "isolated",
       tabs: (group.tabs || []).filter(tab => !tab.anonymous).map(tab => ({ id: tab.id, name: tab.name || tab.pageTitle || tab.currentUrl || tab.url }))
     })),
-    accounts: ctx.accounts.map(account => ({ id: account.id, email: account.email }))
+    accounts: ctx.accounts.map(account => ({ id: account.id, email: account.email })),
+    passwordVaultConfigured: Boolean(ctx.passwordVaultStatus?.().configured)
   };
 });
 };

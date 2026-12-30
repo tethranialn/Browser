@@ -154,6 +154,7 @@ async function settingsManager() {
       { name: "includePasswords", label: "Логины и пароли аккаунтов", type: "checkbox", value: false },
       { name: "includeSettings", label: "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
       { name: "includeSessionData", label: "Вход на сайты (cookies и данные сессий)", type: "checkbox", value: false },
+      { name: "includePasswordVault", label: "Менеджер паролей (сохранится его отдельный мастер-пароль)", type: "checkbox", value: inventory.passwordVaultConfigured === true },
       { type: "heading", label: "Группы и вкладки" }
     ];
     for (const group of inventory.groups) {
@@ -188,7 +189,8 @@ async function settingsManager() {
       selection.includePasswords = selection.includeAccounts && selection.includePasswords === true;
       selection.includeSettings = selection.includeSettings === true;
       selection.includeSessionData = selection.includeGroups && selection.includeTabs && selection.includeSessionData === true;
-      if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings) {
+      selection.includePasswordVault = inventory.passwordVaultConfigured === true && selection.includePasswordVault === true;
+      if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault) {
         showToast("Выбери хотя бы одну категорию данных.");
         return;
       }
@@ -238,7 +240,7 @@ function groupSettingsSections(sections) {
     ["Вкладки и группы", ["Вкладки и группы"]],
     ["Стартовая и поиск", ["Поиск и новая вкладка", "Виджеты стартовой страницы"]],
     ["Приватность", ["Разрешения по умолчанию для всего браузера", "Конфиденциальность"]],
-    ["Данные и аккаунты", ["Аккаунты", "Импорт и экспорт"]]
+    ["Данные и аккаунты", ["Аккаунты и пароли", "Импорт и экспорт"]]
   ];
   const used = new Set();
   const grouped = plan.map(([title, names]) => {

@@ -4,6 +4,7 @@ const modules = [
   require("./main/core/state"),
   require("./main/core/window"),
   require("./main/data/accounts"),
+  require("./main/data/password-vault"),
   require("./main/data/backup/export"),
   require("./main/data/backup/import"),
   require("./main/data/backup/payload"),

@@ -199,6 +199,129 @@ async function accountsManager() {
   }
 }
 
+async function passwordVaultManager() {
+  let status = await api.passwordVaultStatus();
+  if (!status.configured) {
+    const setup = await showDialog({
+      title: "Создать менеджер паролей",
+      message: "Мастер-пароль шифрует всё хранилище. Он не восстанавливается через Windows или разработчика: не теряй его. Используй пароль, отличный от паролей сайтов.",
+      fields: [
+        { name: "masterPassword", label: "Мастер-пароль (не менее 10 символов)", type: "password", required: true, maxLength: 1024 },
+        { name: "confirmPassword", label: "Повтори мастер-пароль", type: "password", required: true, maxLength: 1024 }
+      ],
+      buttons: [{ label: "Отмена", value: null }, { label: "Создать хранилище", value: "submit", primary: true }]
+    });
+    if (!setup) return;
+    if (setup.masterPassword !== setup.confirmPassword) return showToast("Мастер-пароли не совпадают.");
+    try { await api.passwordVaultSetup(setup.masterPassword); }
+    catch (error) { return showToast(error.message); }
+  }
+
+  while (true) {
+    status = await api.passwordVaultStatus();
+    if (!status.unlocked) {
+      const unlock = await showDialog({
+        title: "Разблокировать менеджер паролей",
+        fields: [{ name: "masterPassword", label: "Мастер-пароль", type: "password", required: true, maxLength: 1024 }],
+        buttons: [{ label: "Отмена", value: null }, { label: "Разблокировать", value: "submit", primary: true }]
+      });
+      if (!unlock) return;
+      try { await api.passwordVaultUnlock(unlock.masterPassword); }
+      catch (error) { showToast(error.message); continue; }
+    }
+
+    let entries;
+    try { entries = await api.passwordVaultList(); }
+    catch (error) {
+      showToast(error.message);
+      if (!(await api.passwordVaultStatus()).unlocked) continue;
+      return;
+    }
+    const options = [
+      { value: "", label: entries.length ? "Выбери сохранённый вход" : "Сохранённых паролей пока нет" },
+      ...entries.map(item => ({ value: item.id, label: `${item.title} · ${item.username || "без логина"}` }))
+    ];
+    const action = await showDialog({
+      title: "Менеджер паролей",
+      message: `Зашифрованное хранилище разблокировано. Записей: ${entries.length}. Оно автоматически блокируется через 10 минут бездействия. Пароли не передаются интерфейсу — их можно скопировать в буфер обмена.`,
+      sections: [
+        { title: "Сохранённые входы", fields: [{ name: "entryId", label: "Сайт и логин", type: "select", options, value: "" }] },
+        { title: "Управление", layout: "vertical", buttons: [
+          { label: "Добавить пароль", value: "add", primary: true, fullWidth: true },
+          { label: "Импортировать CSV из другого браузера", value: "import", fullWidth: true },
+          { label: "Скопировать выбранный пароль", value: "copy", fullWidth: true },
+          { label: "Изменить выбранную запись", value: "edit", fullWidth: true },
+          { label: "Удалить выбранную запись", value: "delete", danger: true, fullWidth: true },
+          { label: "Изменить мастер-пароль", value: "change-master", fullWidth: true },
+          { label: "Заблокировать хранилище", value: "lock", fullWidth: true }
+        ] }
+      ]
+    });
+    if (!action) return;
+    const command = typeof action === "string" ? action : action.action;
+    const selected = typeof action === "object" ? action.values?.entryId : "";
+    const current = entries.find(item => item.id === selected);
+
+    if (command === "lock") {
+      await api.passwordVaultLock();
+      showToast("Менеджер паролей заблокирован.");
+      return;
+    }
+    if ((command === "copy" || command === "edit" || command === "delete") && !current) {
+      showToast("Сначала выбери сохранённый вход.");
+      continue;
+    }
+    if (command === "add" || command === "edit") {
+      const result = await showDialog({
+        title: command === "add" ? "Добавить пароль" : "Изменить запись",
+        message: command === "edit" ? "Оставь поле пароля пустым, чтобы сохранить текущий пароль." : "Пароль будет зашифрован мастер-паролем до записи на диск.",
+        fields: [
+          { name: "origin", label: "Адрес сайта", type: "url", value: current?.origin || "", placeholder: "https://example.com", required: true },
+          { name: "title", label: "Название", value: current?.title || "", placeholder: "Название сайта" },
+          { name: "username", label: "Логин или почта", value: current?.username || "", maxLength: 254 },
+          { name: "password", label: "Пароль", type: "password", value: "", placeholder: command === "edit" ? "Без изменений" : "", required: command === "add", maxLength: 4096 }
+        ],
+        buttons: [{ label: "Отмена", value: null }, { label: "Сохранить", value: "submit", primary: true }]
+      });
+      if (result) {
+        try {
+          await api.passwordVaultSave({ ...(command === "edit" ? { id: current.id } : {}), ...result });
+          showToast("Пароль сохранён.");
+        } catch (error) { showToast(error.message); }
+      }
+    } else if (command === "import") {
+      try {
+        const imported = await api.passwordVaultImportCsv();
+        if (imported.imported) showToast(`Импортировано записей: ${imported.imported}.`);
+      } catch (error) { showToast(error.message); }
+    } else if (command === "copy") {
+      try { await api.passwordVaultCopy(current.id); showToast("Пароль скопирован в буфер обмена."); }
+      catch (error) { showToast(error.message); }
+    } else if (command === "delete") {
+      if (await askConfirm("Удалить пароль?", `Удалить сохранённый вход для ${current.origin}?`, true)) {
+        try { await api.passwordVaultDelete(current.id); }
+        catch (error) { showToast(error.message); }
+      }
+    } else if (command === "change-master") {
+      const result = await showDialog({
+        title: "Изменить мастер-пароль",
+        fields: [
+          { name: "password", label: "Новый мастер-пароль (не менее 10 символов)", type: "password", required: true, maxLength: 1024 },
+          { name: "confirmPassword", label: "Повтори новый пароль", type: "password", required: true, maxLength: 1024 }
+        ],
+        buttons: [{ label: "Отмена", value: null }, { label: "Изменить", value: "submit", primary: true }]
+      });
+      if (result) {
+        if (result.password !== result.confirmPassword) showToast("Мастер-пароли не совпадают.");
+        else {
+          try { await api.passwordVaultChangeMasterPassword(result.password); showToast("Мастер-пароль изменён."); }
+          catch (error) { showToast(error.message); }
+        }
+      }
+    }
+  }
+}
+
 async function deleteTabFromGroup(tab, group) {
   const ordinary = state.settings?.design !== "legacy" && group === state.groups.find(item => item.type === "normal-browser");
   if (!ordinary && tabBehavior.requiresTabDeletionConfirmation(group)) {
