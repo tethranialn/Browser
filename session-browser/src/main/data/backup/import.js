@@ -87,6 +87,9 @@ ctx.applyDecodedBackup = async function applyDecodedBackup(decoded, selection = 
   const includeSettings = selection.includeSettings === true;
   const includeSessionData = selection.includeSessionData === true && includeGroups && includeTabs;
   const conflictMode = ctx.backupConflictMode(selection);
+  const includePasswordVault = selection.includePasswordVault === true && Boolean(decoded.passwordVault);
+  const existingPasswordVault = includePasswordVault ? ctx.passwordVaultReadEnvelope() : null;
+  const replacePasswordVault = includePasswordVault && (!existingPasswordVault || conflictMode === "replace");
   const currentState = ctx.cloneJson(ctx.state);
   const currentAccounts = ctx.accounts.slice();
   const sourceGroups = includeGroups ? decoded.restoredState.groups : [];
@@ -435,15 +438,25 @@ ctx.applyDecodedBackup = async function applyDecodedBackup(decoded, selection = 
     });
   }
 
+  const profileRecords = [
+    { path: ctx.STATE_FILE, data: stateJson },
+    { path: ctx.ACCOUNTS_FILE, data: accountsJson }
+  ];
+  if (replacePasswordVault) {
+    profileRecords.push({
+      path: ctx.passwordVaultPath(),
+      data: JSON.stringify(decoded.passwordVault, null, 2)
+    });
+  }
   try {
-    commitJsonPairTransaction(ctx.PROFILE_TRANSACTION_FILE, [
-      { path: ctx.STATE_FILE, data: stateJson },
-      { path: ctx.ACCOUNTS_FILE, data: accountsJson }
-    ]);
+    // The password vault joins the same durable journal as state and accounts.
+    // A crash during import therefore restores all three files as one unit.
+    commitJsonPairTransaction(ctx.PROFILE_TRANSACTION_FILE, profileRecords);
   } catch (error) {
     partitionTransaction.rollback();
     throw error;
   }
+  if (replacePasswordVault) ctx.passwordVaultLock();
   ctx.state = nextState;
   ctx.accounts = nextAccounts;
   partitionTransaction.finalize();
@@ -521,6 +534,7 @@ ipcMain.handle("backup:import", async event => {
       { name: "includePasswords", label: english ? "Import saved account passwords" : "Импортировать сохранённые пароли аккаунтов", type: "checkbox", value: false },
       { name: "includeSettings", label: english ? "Browser settings and website permissions" : "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
       { name: "includeSessionData", label: english ? "Site sign-ins (cookies and profile data)" : "Вход на сайты (cookies и все данные профилей)", type: "checkbox", value: false },
+      { name: "includePasswordVault", label: english ? "Password vault (Merge keeps the local vault; Replace replaces it entirely)" : "Менеджер паролей (Объединить сохраняет локальное хранилище; Перезаписать заменяет его целиком)", type: "checkbox", value: Boolean(decoded.passwordVault) },
       { name: "conflictMode", label: english ? "How to handle existing data" : "Как поступить с уже существующими данными", type: "select", value: "merge", options: [
         { value: "merge", label: english ? "Merge: keep local data and add/update selected archive records" : "Объединить: сохранить локальные данные и добавить/обновить выбранные записи" },
         { value: "replace", label: english ? "Replace: overwrite matching records with archive data" : "Перезаписать: заменить совпадающие записи данными из архива" }
@@ -541,8 +555,8 @@ ipcMain.handle("backup:import", async event => {
     const selection = await ctx.showInternalDialog({
       title: english ? "Backup contents and import options" : "Состав архива и параметры импорта",
       message: english
-        ? `Archive: ${groups.length} groups, ${tabCount} tabs, ${accountsInArchive.length} accounts, ${decoded.partitions.length} Chromium profiles.\n\nMerge keeps local records that are not selected and preserves existing Chromium sessions (including their cookies and site storage); profile data from the archive is applied to new profiles. Replace overwrites matching selected records and replaces selected Chromium profiles when session data is checked. Unselected groups, tabs and accounts remain untouched. Passwords and session data are imported only when explicitly selected.${hasSharedSessionGroups ? "\n\nRegular-browser tabs share one Chromium profile. Selecting session data for any selected tab imports/replaces the complete shared profile of that group." : ""}`
-        : `В архиве: ${groups.length} групп, ${tabCount} вкладок, ${accountsInArchive.length} аккаунтов, ${decoded.partitions.length} профилей Chromium.\n\n«Объединить» сохраняет локальные записи, которые не выбраны для импорта, и сохраняет существующие браузерные сессии вместе с их Cookies и хранилищами; данные профиля из архива применяются к новым профилям. «Перезаписать» заменяет совпадающие выбранные записи и, если отмечены данные сессий, полностью заменяет выбранные профили Chromium. Неотмеченные группы, вкладки и аккаунты не затрагиваются. Пароли и данные сессий импортируются только при явном выборе.${hasSharedSessionGroups ? "\n\nВкладки группы «Обычный браузер» используют один профиль Chromium. Импорт данных сессии хотя бы для одной выбранной вкладки затрагивает весь общий профиль этой группы." : ""}`,
+        ? `Archive: ${groups.length} groups, ${tabCount} tabs, ${accountsInArchive.length} accounts, ${decoded.partitions.length} Chromium profiles.\n\nMerge keeps local records that are not selected and preserves existing Chromium sessions (including their cookies and site storage); profile data from the archive is applied to new profiles. Replace overwrites matching selected records and replaces selected Chromium profiles when session data is checked. Unselected groups, tabs and accounts remain untouched. Passwords and session data are imported only when explicitly selected. The password vault is preserved in Merge mode and replaced as a whole in Replace mode.${hasSharedSessionGroups ? "\n\nRegular-browser tabs share one Chromium profile. Selecting session data for any selected tab imports/replaces the complete shared profile of that group." : ""}`
+        : `В архиве: ${groups.length} групп, ${tabCount} вкладок, ${accountsInArchive.length} аккаунтов, ${decoded.partitions.length} профилей Chromium.\n\n«Объединить» сохраняет локальные записи, которые не выбраны для импорта, и сохраняет существующие браузерные сессии вместе с их Cookies и хранилищами; данные профиля из архива применяются к новым профилям. «Перезаписать» заменяет совпадающие выбранные записи и, если отмечены данные сессий, полностью заменяет выбранные профили Chromium. Неотмеченные группы, вкладки и аккаунты не затрагиваются. Пароли и данные сессий импортируются только при явном выборе. Менеджер паролей сохраняется в режиме «Объединить» и заменяется целиком в режиме «Перезаписать».${hasSharedSessionGroups ? "\n\nВкладки группы «Обычный браузер» используют один профиль Chromium. Импорт данных сессии хотя бы для одной выбранной вкладки затрагивает весь общий профиль этой группы." : ""}`,
       fields,
       buttons: [{ label: english ? "Cancel" : "Отмена", value: null }, { label: english ? "Continue" : "Продолжить", value: "submit", primary: true, danger: true }]
     });
@@ -557,8 +571,9 @@ ipcMain.handle("backup:import", async event => {
     selection.includePasswords = selection.includeAccounts && selection.includePasswords === true;
     selection.includeSettings = selection.includeSettings === true;
     selection.includeSessionData = selection.includeGroups && selection.includeTabs && selection.includeSessionData === true && decoded.partitions.length > 0;
+    selection.includePasswordVault = selection.includePasswordVault === true && Boolean(decoded.passwordVault);
     selection.conflictMode = selection.conflictMode === "replace" ? "replace" : "merge";
-    if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings) {
+    if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault) {
       throw new Error("Выбери хотя бы одну категорию данных для импорта.");
     }
     if (selection.includeGroups && selection.groupIds.length === 0) throw new Error("Выбери хотя бы одну группу для импорта.");

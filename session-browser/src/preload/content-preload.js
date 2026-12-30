@@ -55,3 +55,24 @@ window.addEventListener("blur", () => {
 });
 window.addEventListener("focus", () => reportEditableFocus(true));
 reportEditableFocus(true);
+
+
+// Offer password saving only after an explicit form submission. No keystrokes or
+// password-field changes are sent to the main process.
+document.addEventListener("submit", event => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || !/^https?:$/.test(location.protocol)) return;
+  const passwordFields = [...form.querySelectorAll('input[type="password"]')]
+    .filter(field => !field.disabled && field.value && field.autocomplete !== "one-time-code");
+  if (!passwordFields.length || passwordFields.length > 2) return;
+  const values = passwordFields.map(field => field.value);
+  if (values.some(value => value !== values[0])) return;
+
+  const usernameField = form.querySelector(
+    'input[autocomplete="username"], input[type="email"], input[name*="user" i], input[name*="login" i]'
+  ) || [...form.querySelectorAll('input[type="text"]')].find(field => !field.disabled && field.value);
+  const username = String(usernameField?.value || "").trim();
+  const password = String(values[0] || "");
+  if (!password || password.length > 4096 || username.length > 254) return;
+  ipcRenderer.send("vault:candidate", { url: location.href, username, password });
+}, true);

@@ -136,12 +136,19 @@ body[data-design="new"]:is([data-panel-position="left"], [data-panel-position="r
 .widget-list { display: flex; flex-direction: column; gap: 4px; }
 .widget-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* polish */
-button { transition: background-color .18s, border-color .18s, transform .18s, box-shadow .18s; }
+button { transition: none; }
 .tab-chip, .group-chip, .bar-bookmark, .app-page-button, .nav-button { border-radius: 10px; }
-.tab-chip:hover, .group-chip:hover, .side-item:hover, .widget:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 .tab-chip.active { box-shadow: 0 0 0 1px var(--accent), 0 4px 16px var(--accent-soft); }
-.app-page > *, .widget { animation: rise .28s ease both; }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.tab-chip:hover {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+  transform: none !important;
+}
+.group-chip:hover, .side-item:hover, .widget:hover, .start-tile:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+.widget { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* side and bottom panels: one title row on top, the column starts after the sidebar and player */
@@ -177,20 +184,18 @@ input.player-progress { accent-color: var(--accent); cursor: pointer; }
 .bar-bookmarks { overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .bar-bookmarks .bar-bookmark { flex: 0 0 auto; }
 body.animated .tab-chip { transition: background-color .15s, border-color .15s, opacity .15s; }
-body.animated .group-chip, body.animated .nav-button, body.animated .side-item { transition: background-color .15s, border-color .15s, transform .1s, opacity .15s; }
-body.animated .nav-button:active, body.animated .side-item:active { transform: scale(.92); }
+body.animated .group-chip, body.animated .nav-button, body.animated .side-item { transition: none; }
+body.animated .nav-button:active, body.animated .side-item:active { transform: none; }
 body.animated .app-dialog { animation: appear .16s ease-out; }
 @keyframes appear { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { body.animated * { animation: none !important; transition: none !important; } }
 .icon-button[hidden], .app-page-button[hidden] { display: none !important; }
-button, .group-chip, .side-item { transition: transform .15s ease, background-color .15s ease, box-shadow .15s ease, opacity .15s ease; }
-.tab-chip { transition: background-color .15s ease, border-color .15s ease, opacity .15s ease; }
-.group-chip:hover, .side-item:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / .25); }
-.tab-chip:hover { transform: none !important; }
-button:active { transform: scale(.96); }
+button, .group-chip, .side-item, .tab-chip { transition: none !important; }
+.group-chip:hover, .side-item:hover, .widget:hover { transform: none !important; box-shadow: none !important; }
+.tab-chip:hover { transform: none !important; border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent-soft); }
+button:active { transform: none !important; }
 .tab-chip.dragging { opacity: .45; transform: scale(.95); }
-@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
-.app-page:not([hidden]) > * { animation: page-in .18s ease-out; }
+.app-page:not([hidden]) > * { animation: none !important; }
 body.no-animations *, body.no-animations *:hover { transition: none !important; animation: none !important; }
 body.no-animations .tab-chip:hover, body.no-animations .group-chip:hover, body.no-animations .side-item:hover { transform: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -238,8 +243,7 @@ body.start-page-open .tab-chip.active { opacity: .6; }
 /* motion and glass */
 .motion-source { opacity: .35; }
 .motion-ghost { z-index: 50; }
-body:not(.no-animations) .app-page:not([hidden]) > * { animation: motion-in .2s ease both; }
-@keyframes motion-in { from { opacity: 0; translate: 0 6px; } }
+/* UI content and widgets do not animate when they are rendered or refreshed. */
 body.glass .app-dialog, body.glass .widget, body.glass .player-bar, body.glass .side-strip, body.glass .find-bar {
   background-color: color-mix(in srgb, #1b1f2a 55%, transparent) !important; backdrop-filter: blur(14px) saturate(1.4);
 }

@@ -36,9 +36,20 @@ ctx.installUpdate = async function installUpdate() {
   autoUpdater.autoInstallOnAppQuit = true;
   await autoUpdater.checkForUpdates();
   await autoUpdater.downloadUpdate();
-  const restart = await ctx.showInternalDialog({ title: "Обновление загружено", message: "Оно установится при закрытии браузера.",
-    buttons: [{ label: "Позже", value: null }, { label: "Закрыть и установить", value: "quit", primary: true }] });
-  if (restart) app.quit();
+  const action = await ctx.showInternalDialog({
+    title: "Обновление загружено",
+    message: "Выбери, когда установить обновление. В обоих случаях текущие окна браузера будут закрыты.",
+    buttons: [
+      { label: "Позже", value: null },
+      { label: "Выйти и переустановить", value: "quit" },
+      { label: "Установить и перезапустить", value: "restart", primary: true }
+    ]
+  });
+  if (action === "quit" || action === "restart") {
+    // NSIS and AppImage honor autoRunAppAfterInstall for non-silent installs.
+    autoUpdater.autoRunAppAfterInstall = action === "restart";
+    autoUpdater.quitAndInstall();
+  }
 };
 };
 

@@ -48,6 +48,44 @@ const { _electron } = require("playwright-core");
     }));
     assert.strictEqual(hoverStyle.transform, "none", "tab hover still applies a transform");
     assert.ok(!hoverStyle.transition.split(",").map(value => value.trim()).includes("transform"), "tab hover still animates transforms");
+    const outlineColors = await hoverTarget.evaluate(element => {
+      const probe = document.createElement("span");
+      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+      document.body.append(probe);
+      const accentColor = getComputedStyle(probe).color;
+      probe.remove();
+      return { accentColor, borderColor: getComputedStyle(element).borderTopColor };
+    });
+    assert.strictEqual(outlineColors.borderColor, outlineColors.accentColor, "tab hover no longer highlights the outline");
+    // Hover feedback must stay static: only the tab outline is highlighted.
+    const groupChip = page.locator("#groups .group-chip").first();
+    if (await groupChip.count()) {
+      await groupChip.hover();
+      const groupStyle = await groupChip.evaluate(element => ({
+        transform: getComputedStyle(element).transform,
+        transition: getComputedStyle(element).transitionProperty
+      }));
+      assert.strictEqual(groupStyle.transform, "none", "group hover still moves the chip");
+      assert.ok(!groupStyle.transition.split(",").map(value => value.trim()).includes("transform"), "group hover still animates transforms");
+    }
+    await page.evaluate(() => {
+      const card = document.createElement("div");
+      card.className = "widget motion-regression-widget";
+      card.textContent = "Motion regression widget";
+      card.style.cssText = "position:fixed;left:8px;top:8px;width:180px;height:80px;z-index:99999;";
+      document.body.append(card);
+    });
+    const widgetTarget = page.locator(".motion-regression-widget");
+    await widgetTarget.hover();
+    const widgetStyle = await widgetTarget.evaluate(element => ({
+      transform: getComputedStyle(element).transform,
+      animation: getComputedStyle(element).animationName,
+      transition: getComputedStyle(element).transitionProperty
+    }));
+    assert.strictEqual(widgetStyle.transform, "none", "widget hover still moves the card");
+    assert.strictEqual(widgetStyle.animation, "none", "widget still runs an entrance animation");
+    assert.ok(!widgetStyle.transition.split(",").map(value => value.trim()).includes("transform"), "widget hover still animates transforms");
+
     const scrollBefore = await page.evaluate(() => {
       const tabs = document.getElementById("tabs");
       tabs.scrollLeft = tabs.scrollWidth;
