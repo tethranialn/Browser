@@ -1,9 +1,18 @@
 // Smooth movement: dragged items make room for each other, the rest glides into place.
 const SORTABLE = ".tab-chip, .group-chip, .side-item, .bar-bookmark, .bookmark-row, .nav-button[draggable=true]";
-const MOVING = "#tabs > *, #groups > *, .side-strip > *, .bar-bookmarks > *, .bookmarks-page .app-page-content > *, .widgets > *";
+const MOVING = "#groups > *, .side-strip > *, .bar-bookmarks > *, .bookmarks-page .app-page-content > *, .widgets > *";
 
 const motionOn = () => !document.body.classList.contains("no-animations") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-const glide = (element, frames, duration = 200) => element.animate(frames, { duration, easing: "cubic-bezier(.2, .8, .2, 1)" });
+const activeGlides = new WeakMap();
+const glide = (element, frames, duration = 200) => {
+  activeGlides.get(element)?.cancel();
+  const animation = element.animate(frames, { duration, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  activeGlides.set(element, animation);
+  animation.addEventListener("finish", () => {
+    if (activeGlides.get(element) === animation) activeGlides.delete(element);
+  }, { once: true });
+  return animation;
+};
 
 // Elements may be rebuilt on every render, so they are recognised by what they show.
 const motionKey = element => `${element.parentElement.id || element.parentElement.className}|${element.dataset.tabId || element.dataset.id || element.dataset.groupId || element.title || element.textContent}`;
@@ -33,8 +42,16 @@ function settle() {
   }
   places = next;
 }
+let settleFrame = 0;
+const scheduleSettle = () => {
+  if (settleFrame) return;
+  settleFrame = requestAnimationFrame(() => {
+    settleFrame = 0;
+    settle();
+  });
+};
 new MutationObserver(records => {
-  if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains("motion-ghost")))) settle();
+  if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => !node.classList?.contains("motion-ghost")))) scheduleSettle();
 }).observe(document.body, { childList: true, subtree: true });
 addEventListener("resize", () => { places = measure(); });
 

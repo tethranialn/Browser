@@ -28,6 +28,35 @@ const { _electron } = require("playwright-core");
     assert.strictEqual(await page.locator("#tabs .tab-chip").count(), before, "the group did not open again");
     await page.locator("#tabs .tab-chip").first().locator(".tab-action.danger").click(); await wait();
     assert.strictEqual(await page.locator("#tabs .tab-chip").count(), before - 1, "a tab was not removed");
+
+    // Repeated renders must not pull the active tab back over the user's scroll position.
+    await page.evaluate(async id => api.activateGroup({ groupId: id }), main); await wait();
+    await page.evaluate(() => {
+      const group = state.groups.find(item => item.type === "normal-browser") || state.groups[0];
+      const template = group.tabs[0];
+      for (let index = 0; index < 18; index += 1) {
+        group.tabs.push({ ...template, id: `tab_scroll_test_${index}`, name: `Scroll test ${index}`, url: "https://example.com/", currentUrl: "https://example.com/", isOpen: false });
+      }
+      render();
+    });
+    await wait(300);
+    const hoverTarget = page.locator("#tabs .tab-chip").first();
+    await hoverTarget.hover();
+    const hoverStyle = await hoverTarget.evaluate(element => ({
+      transform: getComputedStyle(element).transform,
+      transition: getComputedStyle(element).transitionProperty
+    }));
+    assert.strictEqual(hoverStyle.transform, "none", "tab hover still applies a transform");
+    assert.ok(!hoverStyle.transition.split(",").map(value => value.trim()).includes("transform"), "tab hover still animates transforms");
+    const scrollBefore = await page.evaluate(() => {
+      const tabs = document.getElementById("tabs");
+      tabs.scrollLeft = tabs.scrollWidth;
+      return tabs.scrollLeft;
+    });
+    await page.evaluate(() => { render(); render(); render(); });
+    const scrollAfter = await page.evaluate(() => document.getElementById("tabs").scrollLeft);
+    assert.strictEqual(scrollAfter, scrollBefore, "rendering pulled the active tab back into view");
+
     assert.deepStrictEqual(errors, []);
     console.log("strip: ok");
   } finally { await app.close(); fs.rmSync(profile, { recursive: true, force: true }); }
