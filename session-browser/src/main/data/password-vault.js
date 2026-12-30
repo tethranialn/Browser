@@ -13,6 +13,8 @@ const MAX_VAULT_BYTES = 20 * 1024 * 1024;
 
 module.exports = ctx => {
   const vault = { key: null, salt: null, entries: [], lastActivity: 0, lockTimer: null };
+  let clipboardCopyTimer = null;
+  let copiedPassword = null;
   const vaultFile = () => path.join(ctx.STATE_DIR, "password-vault.json");
 
   function configured() {
@@ -24,8 +26,19 @@ module.exports = ctx => {
     vault.lockTimer = null;
   }
 
+  function clearCopiedPassword() {
+    if (clipboardCopyTimer) clearTimeout(clipboardCopyTimer);
+    clipboardCopyTimer = null;
+    if (copiedPassword) {
+      // Do not erase clipboard contents copied by the user after this password.
+      try { if (clipboard.readText() === copiedPassword) clipboard.clear(); } catch {}
+    }
+    copiedPassword = null;
+  }
+
   function lockVault() {
     cancelLockTimer();
+    clearCopiedPassword();
     vault.key?.fill(0);
     vault.key = null;
     vault.salt = null;
@@ -231,7 +244,11 @@ module.exports = ctx => {
     touchVault();
     const entry = vault.entries.find(item => item.id === id);
     if (!entry) throw new Error("Запись менеджера паролей не найдена.");
-    clipboard.writeText(entry.password);
+    clearCopiedPassword();
+    copiedPassword = entry.password;
+    clipboard.writeText(copiedPassword);
+    clipboardCopyTimer = setTimeout(clearCopiedPassword, 30 * 1000);
+    clipboardCopyTimer.unref?.();
     return true;
   });
 
@@ -293,6 +310,7 @@ module.exports = ctx => {
   // The vault must already be unlocked; a site cannot silently create or unlock it.
   const candidatePrompts = new Map();
   ipcMain.on("vault:candidate", (event, candidate) => {
+    if (ctx.state.settings?.passwordSavePromptEnabled === false) return;
     const owned = [...ctx.views.entries()].find(([, view]) => view.webContents === event.sender);
     if (!owned || !vault.key || !candidate || typeof candidate !== "object") return;
     const [tabId, view] = owned;

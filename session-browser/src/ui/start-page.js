@@ -395,7 +395,13 @@ function floatWidgets() {
         localStorage.setItem(key, JSON.stringify({ x: widget.offsetLeft, y: widget.offsetTop }));
       } catch {}
     });
-    widget.reposition = () => {
+    widget.reposition = ({ preserve = false } = {}) => {
+      // Resize should keep the saved layout. Only clamp cards that no longer fit;
+      // running the overlap solver repeatedly made widgets jump between grid slots.
+      if (preserve && widget.dataset.placed) {
+        move(widget.offsetLeft, widget.offsetTop);
+        return;
+      }
       try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
       settle(saved?.x ?? (calendar ? 190 : area.clientWidth - 244),
       saved?.y ?? (calendar ? area.clientHeight - widget.offsetHeight - 48 : 64 + side.indexOf(widget) * (area.clientHeight - 72) / side.length));

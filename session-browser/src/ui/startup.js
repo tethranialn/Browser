@@ -467,12 +467,21 @@ startChipClose.addEventListener("click", () => { saveStartTab({ open: false }); 
 document.querySelector(".app-header").addEventListener("click", event => {
   if (document.body.classList.contains("start-page-open") && !event.target.closest(".start-chip")) closeStartPage();
 }, true);
+let widgetResizeFrame = 0;
+let lastWidgetAreaSize = "";
 addEventListener("resize", () => {
   placeStartPage();
-  requestAnimationFrame(() => {
-    const widgets = els.appPage.querySelectorAll(".widget");
-    widgets.forEach(widget => delete widget.dataset.placed);
-    widgets.forEach(widget => widget.reposition?.());
+  if (widgetResizeFrame) cancelAnimationFrame(widgetResizeFrame);
+  widgetResizeFrame = requestAnimationFrame(() => {
+    widgetResizeFrame = 0;
+    const grid = els.appPage.querySelector(".widgets");
+    if (!grid) return;
+    const size = `${grid.clientWidth}x${grid.clientHeight}`;
+    if (size === lastWidgetAreaSize) return;
+    lastWidgetAreaSize = size;
+    // Keep each card where the user placed it. Repositioning/overlap solving
+    // is only for first render; resize merely clamps the old coordinates.
+    for (const widget of grid.querySelectorAll(".widget")) widget.reposition?.({ preserve: true });
   });
 });
 // Where each group sits in the strip: id of the ordinary tab it stands before.
