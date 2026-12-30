@@ -94,7 +94,11 @@ async function settingsManager() {
       },
       { title: "Импорт и экспорт", layout: "vertical", buttons: [
         { label: "Экспорт данных", value: "export", fullWidth: true },
-        { label: "Импорт данных", value: "import", fullWidth: true }
+        { label: "Импорт данных", value: "import", fullWidth: true },
+        { label: "Импорт CSV паролей", value: "vault-import-csv", fullWidth: true },
+        { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
+        { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
+        { label: "Импорт закладок из HTML-файла", value: "bookmarks-import", fullWidth: true }
       ] },
       { title: "Конфиденциальность", layout: "vertical", buttons: [
         { label: "Настроить разрешения текущего сайта", value: "permissions", fullWidth: true },
@@ -107,9 +111,6 @@ async function settingsManager() {
         { label: "Папка для загрузок", value: "folder", fullWidth: true },
         { label: "Проверить обновления", value: "check-updates", fullWidth: true },
         { label: "Сделать браузером по умолчанию", value: "default-browser", fullWidth: true },
-        { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
-        { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
-        { label: "Импорт закладок из HTML-файла", value: "bookmarks-import", fullWidth: true },
         { label: "Добавить расширение из папки", value: "extensions-add", fullWidth: true },
         { label: "Отключить расширения", value: "extensions-clear", fullWidth: true },
         { label: "О браузере", value: "about", link: true }
@@ -139,6 +140,7 @@ async function settingsManager() {
   if (result.action === "ai") return api.toggleAi(true);
   if (result.action === "check-updates") return api.checkUpdates();
   if (result.action === "bookmarks-import") return api.importBookmarks();
+  if (result.action === "vault-import-csv") return passwordVaultManager("import");
   if (result.action === "default-browser") return api.setDefaultBrowser();
   if (result.action === "accounts") return accountsManager();
   if (result.action === "password-vault") return passwordVaultManager();
@@ -247,7 +249,8 @@ function groupSettingsSections(sections) {
     ["Вкладки и группы", ["Вкладки и группы"]],
     ["Стартовая и поиск", ["Поиск и новая вкладка", "Виджеты стартовой страницы"]],
     ["Приватность", ["Разрешения по умолчанию для всего браузера", "Конфиденциальность"]],
-    ["Данные и аккаунты", ["Аккаунты и пароли", "Импорт и экспорт"]]
+    ["Аккаунты и пароли", ["Аккаунты и пароли"]],
+    ["Импорт и экспорт", ["Импорт и экспорт"]]
   ];
   const used = new Set();
   const grouped = plan.map(([title, names]) => {

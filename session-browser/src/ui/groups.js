@@ -199,7 +199,7 @@ async function accountsManager() {
   }
 }
 
-async function passwordVaultManager() {
+async function passwordVaultManager(initialCommand = null) {
   let status = await api.passwordVaultStatus();
   if (!status.configured) {
     const setup = await showDialog({
@@ -230,6 +230,15 @@ async function passwordVaultManager() {
       catch (error) { showToast(error.message); continue; }
     }
 
+    if (initialCommand === "import") {
+      initialCommand = null;
+      try {
+        const imported = await api.passwordVaultImportCsv();
+        showToast(imported.imported ? `Импортировано записей: ${imported.imported}.` : "Импорт паролей отменён.");
+      } catch (error) { showToast(error.message); }
+      return;
+    }
+
     let entries;
     try { entries = await api.passwordVaultList(); }
     catch (error) {
@@ -248,7 +257,6 @@ async function passwordVaultManager() {
         { title: "Сохранённые входы", fields: [{ name: "entryId", label: "Сайт и логин", type: "select", options, value: "" }] },
         { title: "Управление", layout: "vertical", buttons: [
           { label: "Добавить пароль", value: "add", primary: true, fullWidth: true },
-          { label: "Импортировать CSV из другого браузера", value: "import", fullWidth: true },
           { label: "Скопировать выбранный пароль", value: "copy", fullWidth: true },
           { label: "Изменить выбранную запись", value: "edit", fullWidth: true },
           { label: "Удалить выбранную запись", value: "delete", danger: true, fullWidth: true },
@@ -289,11 +297,6 @@ async function passwordVaultManager() {
           showToast("Пароль сохранён.");
         } catch (error) { showToast(error.message); }
       }
-    } else if (command === "import") {
-      try {
-        const imported = await api.passwordVaultImportCsv();
-        if (imported.imported) showToast(`Импортировано записей: ${imported.imported}.`);
-      } catch (error) { showToast(error.message); }
     } else if (command === "copy") {
       try { await api.passwordVaultCopy(current.id); showToast("Пароль скопирован; буфер очистится через 30 секунд или при блокировке хранилища."); }
       catch (error) { showToast(error.message); }
