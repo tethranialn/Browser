@@ -1,11 +1,11 @@
 {
   "name": "private-session-browser",
-  "version": "0.53.0",
+  "version": "0.54.0",
   "private": true,
   "description": "Local-first Electron browser with isolated persistent sessions.",
   "main": "src/main.js",
   "scripts": {
-    "smoke": "node test/structure.js && node test/backup-format.js && node test/library-store.js && node test/backup-library.js && node test/smoke.js && node test/data.js && node test/features.js && node test/bugs.js && node test/strip.js && node test/export.js && node test/transfer.js && node test/password-vault.js && node test/password-vault-csv.js && node test/motion-static.js && node test/site-icons.js && node test/media.js && node test/settings-actions.js",
+    "smoke": "node test/structure.js && node test/backup-format.js && node test/library-store.js && node test/backup-library.js && node test/smoke.js && node test/data.js && node test/features.js && node test/bugs.js && node test/strip.js && node test/export.js && node test/transfer.js && node test/password-vault.js && node test/password-vault-csv.js && node test/motion-static.js && node test/site-icons.js && node test/media.js && node test/settings-actions.js && node test/file-access.js && node test/agent-security.js",
     "start": "electron .",
     "dist:dir": "electron-builder --dir",
     "dist": "electron-builder --win nsis --x64",

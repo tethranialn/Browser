@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'">
 <link rel="stylesheet" href="ai.css"></head><body>
 <header><select id="model" title="Модель"></select>
-  <button id="reset" title="Новый чат">＋</button><button id="wide" title="Шире или уже">⇔</button><button id="gear" title="Настройки">⚙</button><button id="close" title="Закрыть">×</button></header>
+  <button id="reset" title="Новый чат">＋</button><button id="folders" title="Папки помощника">📁</button><button id="journal" title="Журнал действий">≡</button><button id="wide" title="Шире или уже">⇔</button><button id="gear" title="Настройки">⚙</button><button id="close" title="Закрыть">×</button></header>
 <form id="settings" hidden>
   <label class="check"><input id="enabled" type="checkbox"> Включить помощника</label>
   <b>Модель</b>
@@ -23,6 +23,7 @@
   <button class="primary">Сохранить</button>
 </form>
 <div id="bar"><select id="chats"></select><button id="remove" title="Удалить этот чат">🗑</button></div>
+<div id="manage" hidden></div>
 <div id="log"></div>
 <div id="confirm" hidden><p></p><div class="row"><button id="yes" class="primary">Разрешить</button><button id="no">Отклонить</button></div></div>
 <div id="quick"><button data-ask="Кратко перескажи эту страницу.">Пересказать</button><button data-ask="Переведи текст этой страницы на русский.">Перевести</button><button data-ask="Объясни простыми словами, о чём эта страница.">Объяснить</button></div>

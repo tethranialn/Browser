@@ -1,7 +1,9 @@
 const $ = id => document.getElementById(id);
 const el = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
 const STEPS = { read_page: "Читает страницу", click: "Нажимает", type_text: "Вводит текст", navigate: "Открывает адрес", list_tabs: "Смотрит вкладки",
-  switch_tab: "Переключает вкладку", open_tab: "Открывает вкладку", wait_for_page: "Ждёт страницу", propose_plan: "Согласует план" };
+  switch_tab: "Переключает вкладку", open_tab: "Открывает вкладку", wait_for_page: "Ждёт страницу", propose_plan: "Согласует план",
+  list_folders: "Проверяет разрешённые папки", list_files: "Просматривает файлы", search_files: "Ищет в папке",
+  read_file: "Читает выбранный файл", activity_journal: "Открывает журнал действий" };
 
 // Minimal Markdown built from DOM nodes only: the reply is never treated as HTML.
 function inline(parent, text) {
@@ -122,7 +124,7 @@ $("prompt").onkeydown = event => { if (event.key === "Enter" && !event.shiftKey)
 for (const button of document.querySelectorAll("#quick button")) button.onclick = () => ask(button.dataset.ask);
 ai.onDelta(text => { if (!live) return; liveText += text; render(live, liveText); $("log").scrollTop = $("log").scrollHeight; });
 ai.onStep(name => { const clock = $("log").querySelector("small:last-of-type"); if (clock) clock.dataset.step = STEPS[name] || name; });
-ai.onConfirm(text => { $("confirm").querySelector("p").textContent = text; $("confirm").hidden = false; });
+ai.onConfirm(text => { $("manage").hidden = true; delete document.body.dataset.manage; $("confirm").querySelector("p").textContent = text; $("confirm").hidden = false; });
 for (const [id, ok] of [["yes", true], ["no", false]]) $(id).onclick = () => { $("confirm").hidden = true; ai.call("answer", ok); };
 
 const bar = document.querySelector("header");
@@ -139,3 +141,82 @@ bar.addEventListener("pointermove", event => {
   grip = { x: event.screenX, y: event.screenY };
 });
 bar.addEventListener("pointerup", () => { grip = null; });
+
+
+async function managePanel(kind) {
+  $("settings").hidden = true;
+  const panel = $("manage");
+  panel.hidden = false;
+  document.body.dataset.manage = "true";
+  panel.replaceChildren();
+  const heading = el("div", "manage-heading");
+  const title = el("b", "", kind === "folders" ? "Папка помощника" : "Журнал действий");
+  const back = el("button", "", "← Назад");
+  back.onclick = () => { panel.hidden = true; delete document.body.dataset.manage; };
+  heading.append(title, back);
+  panel.append(heading);
+  const showError = error => {
+    const row = el("p", "manage-error", error.message || String(error));
+    panel.append(row);
+  };
+  if (kind === "folders") {
+    try {
+      let state = await ai.call("folders");
+      const renderFolders = () => {
+        panel.querySelectorAll(".manage-content").forEach(node => node.remove());
+        const content = el("div", "manage-content");
+        const enabledRow = el("label", "manage-enabled");
+        const enabled = document.createElement("input");
+        enabled.type = "checkbox"; enabled.checked = state.enabled;
+        enabled.onchange = async () => {
+          try { state = await ai.call("folder-toggle", enabled.checked); await managePanel("folders"); }
+          catch (error) { showError(error); }
+        };
+        enabledRow.append(enabled, el("span", "", "Разрешить помощнику доступ к выбранным папкам"));
+        content.append(enabledRow);
+        const hint = el("p", "manage-hint", "Помощник видит только эти папки. Скрытые файлы, пароли, ключи и секреты исключаются.");
+        content.append(hint);
+        for (const root of state.roots) {
+          const row = el("div", "folder-row");
+          const details = el("div", "folder-details");
+          details.append(el("b", "", root.name), el("small", "", root.path));
+          const remove = el("button", "folder-remove", "Убрать");
+          remove.onclick = async () => {
+            try { await ai.call("folder-remove", root.id); await managePanel("folders"); }
+            catch (error) { showError(error); }
+          };
+          row.append(details, remove); content.append(row);
+        }
+        const add = el("button", "primary manage-add", "＋ Добавить папки");
+        add.onclick = async () => {
+          try { await ai.call("folder-add"); await managePanel("folders"); }
+          catch (error) { showError(error); }
+        };
+        content.append(add);
+        if (!state.roots.length) content.append(el("p", "manage-empty", "Папки ещё не выбраны."));
+        panel.append(content);
+      };
+      renderFolders();
+    } catch (error) { showError(error); }
+  } else {
+    try {
+      const rows = await ai.call("journal");
+      const content = el("div", "manage-content journal-list");
+      if (!rows.length) content.append(el("p", "manage-empty", "Записей пока нет."));
+      for (const item of rows) {
+        const row = el("div", "journal-row");
+        const when = el("small", "", new Date(item.at).toLocaleString());
+        const label = ({ list: "Просмотр папки", search: "Поиск", read: "Чтение файла", attach: "Прикрепление" })[item.action] || item.action;
+        row.append(el("b", "", label));
+        row.append(el("div", "journal-path", [item.folder, item.path].filter(Boolean).join(" / ")));
+        if (item.query) row.append(el("div", "", "Запрос: " + item.query));
+        if (item.destination) row.append(el("div", "", "Куда: " + item.destination));
+        if (item.count != null) row.append(el("div", "", "Результатов: " + item.count));
+        row.append(when); content.append(row);
+      }
+      panel.append(content);
+    } catch (error) { showError(error); }
+  }
+}
+$("folders").onclick = () => managePanel("folders");
+$("journal").onclick = () => managePanel("journal");
