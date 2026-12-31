@@ -1,13 +1,16 @@
 name: Release
 on:
   push:
-    branches: ["v*"]
+    branches: ["main", "v*"]
     tags: ["v*"]
 permissions:
   contents: write
 jobs:
   smoke:
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/v') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'v'))
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release_tag.outputs.tag }}
     defaults:
       run:
         working-directory: session-browser
@@ -16,10 +19,24 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Resolve release tag
+        id: release_tag
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            test "$GITHUB_REF_NAME" = "$TAG"
+          elif [[ "$GITHUB_REF_NAME" == "main" ]]; then
+            test "$(git log -1 --pretty=%s)" = "$TAG"
+          else
+            test "$GITHUB_REF_NAME" = "$TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: xvfb-run -a npm run smoke
   windows:
     needs: smoke
+    outputs:
+      tag: ${{ needs.smoke.outputs.tag }}
     runs-on: windows-latest
     defaults:
       run:
@@ -30,21 +47,22 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Tag must match package.json version
-        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm run dist -- --publish never
       - run: npm run dist:portable -- --publish never
       - name: The updater needs latest.yml in every release
         run: test -f release/latest.yml
       - name: Release notes from CHANGELOG
+        env:
+          TAG: ${{ needs.smoke.outputs.tag }}
         run: |
-          awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{f=1;next} /^## /{f=0} f' ../CHANGELOG.md > notes.md
+          awk -v v="## ${TAG#v}" '$0==v{f=1;next} /^## /{f=0} f' ../CHANGELOG.md > notes.md
           test -s notes.md
-      - name: Publish release
+      - name: Publish release and create its tag when needed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --target "$GITHUB_SHA" release/*.exe release/*.blockmap release/latest.yml --title "$GITHUB_REF_NAME" --notes-file notes.md
+          TAG: ${{ needs.smoke.outputs.tag }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" release/*.exe release/*.blockmap release/latest.yml --title "$TAG" --notes-file notes.md
 
   linux:
     needs: windows
@@ -62,7 +80,8 @@ jobs:
       - run: npm run dist:linux -- --publish never
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" release/*.AppImage release/*.deb release/*.rpm release/*.tar.gz release/latest-linux.yml
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: gh release upload "$TAG" release/*.AppImage release/*.deb release/*.rpm release/*.tar.gz release/latest-linux.yml
 
   mac:
     needs: windows
@@ -81,4 +100,5 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" release/*.dmg
+          TAG: ${{ needs.windows.outputs.tag }}
+        run: gh release upload "$TAG" release/*.dmg
