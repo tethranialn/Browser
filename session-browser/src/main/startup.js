@@ -116,7 +116,11 @@ ctx.PERMISSION_LABELS_EN = {
 };
 ctx.splitTabId = null;
 ctx.assistant = null;
-ctx.sidebar = createSidebar({ getWindow: () => ctx.mainWindow });
+ctx.sidebar = createSidebar({
+  getWindow: () => ctx.mainWindow,
+  pictureInPicture: contents => ctx.pictureInPicture(contents),
+  isEnglish: () => ctx.state.settings?.language === "en"
+});
 ctx.playerShown = false;
 ctx.STRIP = 48;
 ctx.SIDE_PANEL = 380;

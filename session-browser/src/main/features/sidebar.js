@@ -1,5 +1,5 @@
 // Side strip with messengers and music, plus the one-line player that reads them.
-const { WebContentsView, session, net } = require("electron");
+const { WebContentsView, session, net, Menu } = require("electron");
 
 const SITES = [["Telegram", "https://web.telegram.org/"], ["ВКонтакте", "https://vk.com/im"], ["WhatsApp", "https://web.whatsapp.com/"], ["Яндекс Музыка", "https://music.yandex.ru/"]];
 // Runs in the page: music sites play through audio objects that are never added to the document.
@@ -41,7 +41,7 @@ const control = (action, value) => `(() => { ${FIND} const action = ${JSON.strin
   const re = new RegExp(${JSON.stringify(LABELS[action] || "$^")}, "i");
   [...document.querySelectorAll("button,[role=button]")].find(b => { const t = b.getAttribute("aria-label") || b.title || ""; return re.test(t) && !/^не |dislike/i.test(t); })?.click(); })()`;
 
-function createSidebar({ getWindow }) {
+function createSidebar({ getWindow, pictureInPicture, isEnglish = () => false }) {
   const views = new Map();
   let open = null, source = null, prepared = false;
   const alive = view => view && !view.webContents.isDestroyed();
@@ -57,6 +57,14 @@ function createSidebar({ getWindow }) {
     }
     const created = new WebContentsView({ webPreferences: { session: ses, sandbox: true, contextIsolation: true } });
     created.webContents.setWindowOpenHandler(({ url: next }) => ({ action: /^(https:|about:blank)/.test(next) ? "allow" : "deny" }));
+    created.webContents.on("context-menu", (event, params) => {
+      if (params.mediaType !== "video") return;
+      event.preventDefault();
+      Menu.buildFromTemplate([{
+        label: isEnglish() ? "Video in floating window" : "Видео в плавающем окне",
+        click: () => pictureInPicture?.(created.webContents)
+      }]).popup({ window: getWindow(), frame: params.frame || undefined });
+    });
     created.webContents.on("dom-ready", () => created.webContents.executeJavaScript(HOOK).catch(() => {}));
     created.webContents.loadURL(url).catch(() => {});
     views.set(url, created);

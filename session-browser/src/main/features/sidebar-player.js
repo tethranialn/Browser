@@ -10,6 +10,7 @@ const { nativeImage, net, clipboard,
   shell, desktopCapturer, nativeTheme
 } = require("electron");
 const fs = require("node:fs");
+const { resolveSiteIcon } = require("./site-icons");
 const {
   parseWebUrl,
   normalizePermissionRules,
@@ -19,40 +20,30 @@ const {
 // Adds this module's functions to the shared context.
 module.exports = ctx => {
 ctx.pictureInPicture = async function pictureInPicture(contents) {
-  if (!contents) return;
-  // Sites with their own right-click menu hide ours, so this is also reachable from the tab menu and the player.
-  for (const frame of contents.mainFrame.framesInSubtree) {
+  if (!contents || contents.isDestroyed?.()) return false;
+  let frames = [];
+  try { frames = [...contents.mainFrame.framesInSubtree]; } catch {}
+  for (const frame of frames) {
     const ok = await frame.executeJavaScript(`(async () => {
       if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return true; }
-      const area = v => v.clientWidth * v.clientHeight;
-      const video = [...document.querySelectorAll("video")].filter(v => v.readyState).sort((a, b) => (a.paused - b.paused) || area(b) - area(a))[0];
+      const area = video => video.clientWidth * video.clientHeight;
+      const videos = [...document.querySelectorAll("video")].filter(video => video.readyState > 0);
+      const video = videos.sort((a, b) => Number(b.paused === false) - Number(a.paused === false) || area(b) - area(a))[0];
       if (!video) return false;
       video.disablePictureInPicture = false;
       await video.requestPictureInPicture();
       return true;
     })()`, true).catch(() => false);
-    if (ok) return;
+    if (ok) return true;
   }
   await ctx.notify("Плавающее окно", "На странице не нашлось видео, которое можно открепить. Запустите его и попробуйте ещё раз.");
+  return false;
 };
 
 ctx.siteIcon = function siteIcon(address) {
-  const get = url => net.fetch(url, { signal: AbortSignal.timeout(4000) });
-  const image = async url => {
-    const response = await get(url);
-    const type = response.headers.get("content-type") || "";
-    const data = Buffer.from(await response.arrayBuffer());
-    return response.ok && type.startsWith("image/") && data.length < 200000 ? `data:${type};base64,${data.toString("base64")}` : "";
-  };
-  const declared = async () => {
-    const html = await (await get(address)).text();
-    const tag = html.match(/<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*>/i)?.[0];
-    const href = tag?.match(/href=["']([^"']+)["']/i)?.[1];
-    const url = href && new URL(href, address);
-    return url && /^https?:$/.test(url.protocol) ? image(url.toString()) : "";
-  };
-  if (!ctx.siteIcons.has(address)) ctx.siteIcons.set(address, image(new URL("/favicon.ico", address).toString())
-    .catch(() => "").then(icon => icon || declared()).catch(() => ""));
+  if (!ctx.siteIcons.has(address)) {
+    ctx.siteIcons.set(address, resolveSiteIcon(address, (url, options) => net.fetch(url, options)).catch(() => ""));
+  }
   return ctx.siteIcons.get(address);
 };
 };
