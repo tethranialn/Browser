@@ -80,6 +80,27 @@ function moveItem(list, from, to) {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
+function escapeBookmarkHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+function createBookmarkHtml(bookmarks) {
+  const normalized = normalizeLibraryData({ history: [], bookmarks });
+  const rows = normalized.bookmarks
+    .map(({ url, title }) => `    <DT><A HREF="${escapeBookmarkHtml(url)}">${escapeBookmarkHtml(title)}</A>`)
+    .join("\n");
+  return [
+    "<!DOCTYPE NETSCAPE-Bookmark-file-1>",
+    '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+    "<TITLE>Bookmarks</TITLE>",
+    "<H1>Bookmarks</H1>",
+    "<DL><p>",
+    rows,
+    "</DL><p>",
+    ""
+  ].join("\n");
+}
 function createLibrary(file) {
   let data = { history: [], bookmarks: [] };
   let writable = true, timer = null;
@@ -129,5 +150,5 @@ function createLibrary(file) {
 }
 module.exports = {
   MAX_HISTORY_ENTRIES, MAX_BOOKMARK_ENTRIES, parseBookmarkFile,
-  normalizeLibraryData, mergeLibraryData, moveItem, addVisit, toggleBookmark, createLibrary
+  normalizeLibraryData, mergeLibraryData, moveItem, addVisit, toggleBookmark, createBookmarkHtml, createLibrary
 };

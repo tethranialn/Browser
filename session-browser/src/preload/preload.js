@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld("browserAPI", {
   setDefaultBrowser: () => ipcRenderer.invoke("default-browser"),
   weather: () => ipcRenderer.invoke("weather"),
   importBookmarks: () => ipcRenderer.invoke("bookmarks:import"),
+  exportBookmarks: () => ipcRenderer.invoke("bookmarks:export"),
   tabIcon: tabId => ipcRenderer.invoke("tab:icon", tabId),
   appVersion: () => ipcRenderer.invoke("app:version"),
   aiStyle: () => ipcRenderer.invoke("ai:style"),

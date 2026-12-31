@@ -9,7 +9,7 @@ const { nativeImage, net, clipboard,
   dialog,
   shell, desktopCapturer, nativeTheme
 } = require("electron");
-const { createLibrary, parseBookmarkFile, mergeLibraryData } = require("../library-store");
+const { createLibrary, parseBookmarkFile, createBookmarkHtml, mergeLibraryData } = require("../library-store");
 const { collectCookies, applyCookies } = require("../../sessions/cookie-transfer");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -643,6 +643,31 @@ ipcMain.handle("backup:import", async event => {
     return true;
   } finally {
     if (!scheduled) ctx.backupActionInProgress = false;
+  }
+});
+
+ipcMain.handle("bookmarks:export", async event => {
+  ctx.assertTrustedSender(event);
+  const picked = await dialog.showSaveDialog(ctx.mainWindow, {
+    title: "Экспорт закладок",
+    defaultPath: path.join(app.getPath("downloads"), "bookmarks.html"),
+    filters: [{ name: "HTML", extensions: ["html"] }]
+  });
+  if (picked.canceled || !picked.filePath) return;
+  const bookmarks = ctx.getLibrary().bookmarks;
+  try {
+    atomicWriteFileSync(path.resolve(picked.filePath), createBookmarkHtml(bookmarks), { backup: false, mode: 0o600 });
+    await ctx.showInternalDialog({
+      title: "Экспорт закладок",
+      message: `Экспортировано закладок: ${bookmarks.length}.`,
+      buttons: [{ label: "OK", value: null, primary: true }]
+    });
+  } catch (error) {
+    await ctx.showInternalDialog({
+      title: "Ошибка экспорта закладок",
+      message: error.message,
+      buttons: [{ label: "OK", value: null, primary: true }]
+    });
   }
 });
 

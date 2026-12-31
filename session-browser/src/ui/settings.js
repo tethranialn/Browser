@@ -93,13 +93,20 @@ async function settingsManager() {
           { label: "Открыть менеджер паролей", value: "password-vault", fullWidth: true }
         ]
       },
-      { title: "Импорт и экспорт", layout: "vertical", buttons: [
-        { label: "Экспорт данных", value: "export", fullWidth: true },
-        { label: "Импорт данных", value: "import", fullWidth: true },
+      { title: "Резервные копии", layout: "vertical", buttons: [
+        { label: "Создать резервную копию", value: "export", fullWidth: true },
+        { label: "Восстановить из резервной копии", value: "import", fullWidth: true }
+      ] },
+      { title: "Пароли CSV", layout: "vertical", buttons: [
         { label: "Импорт CSV паролей", value: "vault-import-csv", fullWidth: true },
-        { label: "Экспорт CSV паролей", value: "vault-export-csv", fullWidth: true },
+        { label: "Экспорт CSV паролей", value: "vault-export-csv", fullWidth: true }
+      ] },
+      { title: "Входы на сайты", layout: "vertical", buttons: [
         { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
-        { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
+        { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true }
+      ] },
+      { title: "Закладки HTML", layout: "vertical", buttons: [
+        { label: "Экспорт закладок в HTML-файл", value: "bookmarks-export", fullWidth: true },
         { label: "Импорт закладок из HTML-файла", value: "bookmarks-import", fullWidth: true }
       ] },
       { title: "Конфиденциальность", layout: "vertical", buttons: [
@@ -141,6 +148,7 @@ async function settingsManager() {
   }
   if (result.action === "ai") return api.toggleAi(true);
   if (result.action === "check-updates") return api.checkUpdates();
+  if (result.action === "bookmarks-export") return api.exportBookmarks();
   if (result.action === "bookmarks-import") return api.importBookmarks();
   if (result.action === "vault-import-csv") return passwordVaultManager("import");
   if (result.action === "vault-export-csv") return passwordVaultManager("export");
@@ -255,7 +263,7 @@ function groupSettingsSections(sections) {
     ["Стартовая и поиск", ["Поиск и новая вкладка", "Виджеты стартовой страницы"]],
     ["Приватность", ["Разрешения по умолчанию для всего браузера", "Конфиденциальность"]],
     ["Аккаунты и пароли", ["Аккаунты и пароли"]],
-    ["Импорт и экспорт", ["Импорт и экспорт"]]
+    ["Импорт и экспорт", ["Резервные копии", "Пароли CSV", "Входы на сайты", "Закладки HTML"]]
   ];
   const used = new Set();
   const grouped = plan.map(([title, names]) => {

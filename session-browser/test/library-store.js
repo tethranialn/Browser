@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {
   MAX_HISTORY_ENTRIES, MAX_BOOKMARK_ENTRIES,
-  normalizeLibraryData, mergeLibraryData, createLibrary
+  normalizeLibraryData, mergeLibraryData, createBookmarkHtml, parseBookmarkFile, createLibrary
 } = require("../src/main/data/library-store");
 
 const local = normalizeLibraryData({
@@ -22,6 +22,15 @@ const imported = normalizeLibraryData({
     { url: "https://another.example/", title: "Another bookmark" }
   ]
 });
+
+const bookmarkSamples = [
+  { url: "https://example.com/search?q=one&next=two", title: 'A & B <C> "saved" — закладка' },
+  { url: "https://example.org/path", title: "Second bookmark" }
+];
+const exportedBookmarks = createBookmarkHtml(bookmarkSamples);
+assert.match(exportedBookmarks, /NETSCAPE-Bookmark-file-1/);
+assert.deepEqual(parseBookmarkFile(exportedBookmarks), bookmarkSamples,
+  "HTML bookmark export must round-trip URLs and escaped titles");
 
 const merged = mergeLibraryData(local, imported);
 assert.equal(merged.history.length, 2, "merge should retain local history and add new archive visits");

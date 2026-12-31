@@ -10,7 +10,7 @@ const settings = fs.readFileSync(path.join(src, "ui", "settings.js"), "utf8");
 const startup = fs.readFileSync(path.join(src, "main", "startup.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.52.0", "package version must match this patch");
+assert.equal(pkg.version, "0.53.0", "package version must match this patch");
 assert.match(payload, /includeLibrary = selection\.includeLibrary === true/);
 assert.match(payload, /const library = includeLibrary \? ctx\.getLibrary\(\)\.snapshot\(\) : null/);
 assert.match(payload, /if \(decoded\.library != null\)[\s\S]*?normalizeLibraryData\(decoded\.library\)/);

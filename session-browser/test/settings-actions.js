@@ -9,18 +9,34 @@ const vaultUi = fs.readFileSync(path.join(src, "ui", "groups.js"), "utf8");
 const updates = fs.readFileSync(path.join(src, "main", "features", "updates.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.52.0", "package version must match this patch");
-const importExport = settings.match(/\{ title: "Импорт и экспорт", layout: "vertical", buttons: \[([\s\S]*?)\] \}/);
-assert.ok(importExport, "a dedicated Import and Export settings tab must exist");
-for (const action of ["export", "import", "vault-import-csv", "vault-export-csv", "signins-export", "signins-import", "bookmarks-import"]) {
-  const occurrences = [...settings.matchAll(new RegExp(`value: "${action}"`, "g"))];
-  assert.equal(occurrences.length, 1, `${action} must appear once in Settings`);
-  assert.ok(importExport[1].includes(`value: "${action}"`), `${action} must be inside the Import and Export tab`);
+assert.equal(pkg.version, "0.53.0", "package version must match this patch");
+const importExportSections = [
+  ["Резервные копии", ["export", "import"]],
+  ["Пароли CSV", ["vault-import-csv", "vault-export-csv"]],
+  ["Входы на сайты", ["signins-export", "signins-import"]],
+  ["Закладки HTML", ["bookmarks-export", "bookmarks-import"]]
+];
+for (const [title, actions] of importExportSections) {
+  const start = settings.indexOf(`{ title: "${title}", layout: "vertical", buttons: [`);
+  assert.ok(start >= 0, `${title} must be a subsection of Import and Export`);
+  const end = settings.indexOf("] },", start);
+  assert.ok(end > start, `${title} section must be complete`);
+  const section = settings.slice(start, end);
+  for (const action of actions) {
+    assert.equal(settings.split(`value: "${action}"`).length - 1, 1, `${action} must appear once in Settings`);
+    assert.ok(section.includes(`value: "${action}"`), `${action} must be inside the Import and Export tab`);
+  }
 }
-assert.match(settings, /\["Импорт и экспорт", \["Импорт и экспорт"\]\]/,
-  "Import and Export must have its own sidebar tab");
+assert.ok(settings.includes('["Импорт и экспорт", ["Резервные копии", "Пароли CSV", "Входы на сайты", "Закладки HTML"]]'),
+  "all backup, import and export subsections must share one settings tab");
 assert.doesNotMatch(settings, /\["Данные и аккаунты"/,
   "Import and Export must not be mixed into Accounts and Passwords");
+
+const preload = fs.readFileSync(path.join(src, "preload", "preload.js"), "utf8");
+const backupImport = fs.readFileSync(path.join(src, "main", "data", "backup", "import.js"), "utf8");
+assert.ok(preload.includes('exportBookmarks: () => ipcRenderer.invoke("bookmarks:export")'));
+assert.ok(backupImport.includes('ipcMain.handle("bookmarks:export"'));
+assert.ok(settings.includes('result.action === "bookmarks-export") return api.exportBookmarks()'));
 assert.match(settings, /result\.action === "vault-import-csv"\) return passwordVaultManager\("import"\)/,
   "CSV password import must route through the password-vault unlock flow");
 assert.match(settings, /result\.action === "vault-export-csv"\) return passwordVaultManager\("export"\)/,
