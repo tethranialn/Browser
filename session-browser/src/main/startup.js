@@ -34,6 +34,7 @@ ctx.PROFILE_TRANSACTION_FILE = path.join(ctx.STATE_DIR, "profile-transaction.jso
 ctx.SESSION_IMPORT_TRANSACTION_FILE = path.join(ctx.STATE_DIR, "session-import-transaction.json");
 ctx.PENDING_BACKUP_EXPORT_FILE = path.join(ctx.STATE_DIR, "pending-export.json");
 ctx.PENDING_BACKUP_IMPORT_FILE = path.join(ctx.STATE_DIR, "pending-import.json");
+ctx.LIBRARY_FILE = path.join(app.getPath("userData"), "library.json");
 ctx.mainWindow = null;
 ctx.isQuitting = false;
 ctx.DEFAULT_SETTINGS = {
@@ -190,7 +191,7 @@ app.on("login", async (event, _webContents, _details, authInfo, callback) => {
   else callback();
 });
 ctx.library = null;
-ctx.getLibrary = () => ctx.library || (ctx.library = createLibrary(path.join(app.getPath("userData"), "library.json")));
+ctx.getLibrary = () => ctx.library || (ctx.library = createLibrary(ctx.LIBRARY_FILE));
 app.on("will-quit", () => ctx.library?.flush());
 ctx.bookmarkRows = () => ctx.getLibrary().bookmarks.map(entry => ({ url: entry.url, profile: entry.profile, label: ctx.savedPageLabel(entry).replace(/&&/g, "&") }));
 ctx.findBookmark = key => ctx.getLibrary().bookmarks.find(item => item.url === key?.url && item.profile === key?.profile);

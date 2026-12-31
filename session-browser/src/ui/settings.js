@@ -167,6 +167,7 @@ async function settingsManager() {
       { name: "includeSettings", label: "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
       { name: "includeSessionData", label: "Вход на сайты (cookies и данные сессий)", type: "checkbox", value: false },
       { name: "includePasswordVault", label: "Менеджер паролей (сохранится его отдельный мастер-пароль)", type: "checkbox", value: inventory.passwordVaultConfigured === true },
+      { name: "includeLibrary", label: `Закладки и история (${inventory.library.bookmarkCount} закладок, ${inventory.library.historyCount} записей)`, type: "checkbox", value: true },
       { type: "heading", label: "Группы и вкладки" }
     ];
     for (const group of inventory.groups) {
@@ -202,7 +203,8 @@ async function settingsManager() {
       selection.includeSettings = selection.includeSettings === true;
       selection.includeSessionData = selection.includeGroups && selection.includeTabs && selection.includeSessionData === true;
       selection.includePasswordVault = inventory.passwordVaultConfigured === true && selection.includePasswordVault === true;
-      if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault) {
+      selection.includeLibrary = selection.includeLibrary === true;
+      if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault && !selection.includeLibrary) {
         showToast("Выбери хотя бы одну категорию данных.");
         return;
       }

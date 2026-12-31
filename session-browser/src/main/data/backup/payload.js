@@ -19,6 +19,7 @@ const {
 } = require("../../core/security");
 const { collectProfileFiles, shouldImportPartitionProfile, isSafeProfileRelativePath, profilePathCollisionKey, readVerifiedArchive, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_TOTAL_BYTES } = require("./utils");
 const { decryptBackupEnvelope, serializeBackup, parseBackup, writeBackupFile } = require("./crypto");
+const { normalizeLibraryData } = require("../library-store");
 
 // Adds this module's functions to the shared context.
 module.exports = ctx => {
@@ -37,8 +38,10 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
   const includeSettings = selection.includeSettings === true;
   const includeSessionData = selection.includeSessionData === true && includeGroups && includeTabs;
   const includePasswordVault = selection.includePasswordVault === true;
+  const includeLibrary = selection.includeLibrary === true;
   const passwordVault = includePasswordVault ? ctx.passwordVaultExportEnvelope() : null;
   if (includePasswordVault && !passwordVault) throw new Error("Менеджер паролей ещё не создан; нечего добавлять в резервную копию.");
+  const library = includeLibrary ? ctx.getLibrary().snapshot() : null;
   const selectedGroupIds = ctx.selectedIds(selection, "groupIds", ctx.state.groups.map(group => group.id));
   const selectedTabIds = ctx.selectedIds(selection, "tabIds", ctx.state.groups.flatMap(group => group.tabs.filter(tab => !tab.anonymous).map(tab => tab.id)));
   const selectedAccountIds = ctx.selectedIds(selection, "accountIds", ctx.accounts.map(account => account.id));
@@ -127,7 +130,7 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
     version: 3,
     exportedAt: new Date().toISOString(),
     selection: {
-      includeGroups, includeTabs, includeAccounts, includePasswords, includeSettings, includeSessionData, includePasswordVault,
+      includeGroups, includeTabs, includeAccounts, includePasswords, includeSettings, includeSessionData, includePasswordVault, includeLibrary,
       groupIds: exportedGroups.map(group => group.id),
       tabIds: exportedGroups.flatMap(group => (group.tabs || []).map(tab => tab.id)),
       accountIds: portableAccounts.map(account => account.id)
@@ -141,6 +144,7 @@ ctx.buildBackupPayload = async function buildBackupPayload(selection = {}) {
     state: exportedState,
     accounts: portableAccounts,
     passwordVault,
+    library,
     partitions
   };
 };
@@ -199,6 +203,11 @@ ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, pas
   catch { throw new Error("Архив повреждён или содержит некорректные данные."); }
   if (decoded.format !== "PSB-BACKUP" || ![1, 2, 3].includes(decoded.version) || !Array.isArray(decoded.state?.groups) || !Array.isArray(decoded.accounts) || !Array.isArray(decoded.partitions)) throw new Error("Структура резервной копии не поддерживается.");
   if (decoded.passwordVault != null) ctx.passwordVaultValidateEnvelope(decoded.passwordVault);
+  let library = null;
+  if (decoded.library != null) {
+    try { library = normalizeLibraryData(decoded.library); }
+    catch (error) { throw new Error(`В архиве содержатся некорректные закладки или история: ${error.message}`); }
+  }
   if (decoded.state.groups.length > 500 || decoded.partitions.length > 500 || decoded.accounts.length > 10000) throw new Error("В архиве превышено допустимое количество записей.");
   const tabIds = new Set(), groupIds = new Set();
   for (const group of decoded.state.groups) {
@@ -301,7 +310,7 @@ ctx.decodeAndValidateBackup = async function decodeAndValidateBackup(buffer, pas
     settings: ctx.normalizeSettings(decoded.state.settings),
     permissions: normalizePermissionRules(decoded.state.permissions, permissionKeys)
   };
-  return { restoredState, restoredAccounts, accountPasswords, partitions: decoded.partitions, passwordVault: decoded.passwordVault || null };
+  return { restoredState, restoredAccounts, accountPasswords, partitions: decoded.partitions, passwordVault: decoded.passwordVault || null, library };
 };
 
 ctx.backupConflictMode = function backupConflictMode(selection = {}) {
@@ -350,7 +359,8 @@ ipcMain.handle("backup:inventory", event => {
       tabs: (group.tabs || []).filter(tab => !tab.anonymous).map(tab => ({ id: tab.id, name: tab.name || tab.pageTitle || tab.currentUrl || tab.url }))
     })),
     accounts: ctx.accounts.map(account => ({ id: account.id, email: account.email })),
-    passwordVaultConfigured: Boolean(ctx.passwordVaultStatus?.().configured)
+    passwordVaultConfigured: Boolean(ctx.passwordVaultStatus?.().configured),
+    library: { historyCount: ctx.getLibrary().history.length, bookmarkCount: ctx.getLibrary().bookmarks.length }
   };
 });
 };

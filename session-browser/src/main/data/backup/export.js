@@ -46,12 +46,13 @@ ipcMain.handle("backup:export", async (event, selection = {}) => {
       includeAccounts,
       includePasswords: includeAccounts && selection.includePasswords === true,
       includeSettings,
+      includeLibrary: selection.includeLibrary === true,
       includeSessionData: includeGroups && includeTabs && selection.includeSessionData === true,
       groupIds,
       tabIds,
       accountIds
     };
-    if (!includeGroups && !includeAccounts && !includeSettings) throw new Error("Выбери хотя бы одну категорию данных.");
+    if (!includeGroups && !includeAccounts && !includeSettings && !normalizedSelection.includeLibrary) throw new Error("Выбери хотя бы одну категорию данных.");
     if (includeGroups && groupIds.length === 0) throw new Error("Выбери хотя бы одну группу.");
     if (includeAccounts && accountIds.length === 0) throw new Error("Выбери хотя бы один аккаунт.");
     await ctx.ensureSafeStorageAvailable();

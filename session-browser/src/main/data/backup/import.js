@@ -9,7 +9,7 @@ const { nativeImage, net, clipboard,
   dialog,
   shell, desktopCapturer, nativeTheme
 } = require("electron");
-const { createLibrary, parseBookmarkFile } = require("../library-store");
+const { createLibrary, parseBookmarkFile, mergeLibraryData } = require("../library-store");
 const { collectCookies, applyCookies } = require("../../sessions/cookie-transfer");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -86,7 +86,14 @@ ctx.applyDecodedBackup = async function applyDecodedBackup(decoded, selection = 
   const includePasswords = includeAccounts && selection.includePasswords === true;
   const includeSettings = selection.includeSettings === true;
   const includeSessionData = selection.includeSessionData === true && includeGroups && includeTabs;
+  const includeLibrary = selection.includeLibrary === true && Boolean(decoded.library);
   const conflictMode = ctx.backupConflictMode(selection);
+  const libraryStore = includeLibrary ? ctx.getLibrary() : null;
+  const currentLibrary = !includeLibrary ? null
+    : (conflictMode === "replace" ? { history: [], bookmarks: [] } : libraryStore.snapshot());
+  const nextLibrary = includeLibrary
+    ? mergeLibraryData(currentLibrary, decoded.library, conflictMode === "replace")
+    : null;
   const includePasswordVault = selection.includePasswordVault === true && Boolean(decoded.passwordVault);
   const existingPasswordVault = includePasswordVault ? ctx.passwordVaultReadEnvelope() : null;
   const replacePasswordVault = includePasswordVault && (!existingPasswordVault || conflictMode === "replace");
@@ -448,14 +455,34 @@ ctx.applyDecodedBackup = async function applyDecodedBackup(decoded, selection = 
       data: JSON.stringify(decoded.passwordVault, null, 2)
     });
   }
+  let previousLibraryBytes = null;
+  let hadLibraryFile = false;
+  let libraryWritten = false;
   try {
-    // The password vault joins the same durable journal as state and accounts.
-    // A crash during import therefore restores all three files as one unit.
+    if (includeLibrary) {
+      hadLibraryFile = fs.existsSync(ctx.LIBRARY_FILE);
+      if (hadLibraryFile) previousLibraryBytes = fs.readFileSync(ctx.LIBRARY_FILE);
+      atomicWriteFileSync(ctx.LIBRARY_FILE, JSON.stringify(nextLibrary), { mode: 0o600 });
+      libraryWritten = true;
+    }
+    // The pending import marker stays in place until the entire operation succeeds.
+    // If the process exits between the library write and profile commit, startup retries
+    // the import; both merge and replace are idempotent for the same archive.
     commitJsonPairTransaction(ctx.PROFILE_TRANSACTION_FILE, profileRecords);
   } catch (error) {
-    partitionTransaction.rollback();
+    let rollbackError = null;
+    if (libraryWritten) {
+      try {
+        if (hadLibraryFile) atomicWriteFileSync(ctx.LIBRARY_FILE, previousLibraryBytes, { mode: 0o600, backup: false });
+        else fs.rmSync(ctx.LIBRARY_FILE, { force: true });
+      } catch (failure) { rollbackError = failure; }
+    }
+    try { partitionTransaction.rollback(); }
+    catch (failure) { rollbackError ||= failure; }
+    if (rollbackError) throw new Error(`${error.message}; откат библиотеки или профилей тоже не удался: ${rollbackError.message}`);
     throw error;
   }
+  if (includeLibrary) libraryStore.replaceData(nextLibrary, { persist: false });
   if (replacePasswordVault) ctx.passwordVaultLock();
   ctx.state = nextState;
   ctx.accounts = nextAccounts;
@@ -535,6 +562,10 @@ ipcMain.handle("backup:import", async event => {
       { name: "includeSettings", label: english ? "Browser settings and website permissions" : "Настройки браузера и разрешения сайтов", type: "checkbox", value: true },
       { name: "includeSessionData", label: english ? "Site sign-ins (cookies and profile data)" : "Вход на сайты (cookies и все данные профилей)", type: "checkbox", value: false },
       { name: "includePasswordVault", label: english ? "Password vault (Merge keeps the local vault; Replace replaces it entirely)" : "Менеджер паролей (Объединить сохраняет локальное хранилище; Перезаписать заменяет его целиком)", type: "checkbox", value: Boolean(decoded.passwordVault) },
+      { name: "includeLibrary", label: english
+        ? `Bookmarks and history (${decoded.library?.bookmarks.length || 0} bookmarks, ${decoded.library?.history.length || 0} history entries)`
+        : `Закладки и история (${decoded.library?.bookmarks.length || 0} закладок, ${decoded.library?.history.length || 0} записей)`,
+        type: "checkbox", value: Boolean(decoded.library) },
       { name: "conflictMode", label: english ? "How to handle existing data" : "Как поступить с уже существующими данными", type: "select", value: "merge", options: [
         { value: "merge", label: english ? "Merge: keep local data and add/update selected archive records" : "Объединить: сохранить локальные данные и добавить/обновить выбранные записи" },
         { value: "replace", label: english ? "Replace: overwrite matching records with archive data" : "Перезаписать: заменить совпадающие записи данными из архива" }
@@ -572,8 +603,9 @@ ipcMain.handle("backup:import", async event => {
     selection.includeSettings = selection.includeSettings === true;
     selection.includeSessionData = selection.includeGroups && selection.includeTabs && selection.includeSessionData === true && decoded.partitions.length > 0;
     selection.includePasswordVault = selection.includePasswordVault === true && Boolean(decoded.passwordVault);
+    selection.includeLibrary = selection.includeLibrary === true && Boolean(decoded.library);
     selection.conflictMode = selection.conflictMode === "replace" ? "replace" : "merge";
-    if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault) {
+    if (!selection.includeGroups && !selection.includeAccounts && !selection.includeSettings && !selection.includePasswordVault && !selection.includeLibrary) {
       throw new Error("Выбери хотя бы одну категорию данных для импорта.");
     }
     if (selection.includeGroups && selection.groupIds.length === 0) throw new Error("Выбери хотя бы одну группу для импорта.");

@@ -9,7 +9,7 @@ const vaultUi = fs.readFileSync(path.join(src, "ui", "groups.js"), "utf8");
 const updates = fs.readFileSync(path.join(src, "main", "features", "updates.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.51.0", "package version must match this patch");
+assert.equal(pkg.version, "0.52.0", "package version must match this patch");
 const importExport = settings.match(/\{ title: "Импорт и экспорт", layout: "vertical", buttons: \[([\s\S]*?)\] \}/);
 assert.ok(importExport, "a dedicated Import and Export settings tab must exist");
 for (const action of ["export", "import", "vault-import-csv", "vault-export-csv", "signins-export", "signins-import", "bookmarks-import"]) {
