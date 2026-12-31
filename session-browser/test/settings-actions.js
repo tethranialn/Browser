@@ -9,7 +9,7 @@ const vaultUi = fs.readFileSync(path.join(src, "ui", "groups.js"), "utf8");
 const updates = fs.readFileSync(path.join(src, "main", "features", "updates.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.53.0", "package version must match this patch");
+assert.equal(pkg.version, "0.54.0", "package version must match this patch");
 const importExportSections = [
   ["Резервные копии", ["export", "import"]],
   ["Пароли CSV", ["vault-import-csv", "vault-export-csv"]],
