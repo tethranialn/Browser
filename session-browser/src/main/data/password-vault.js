@@ -5,14 +5,19 @@ const crypto = require("node:crypto");
 const { atomicWriteFileSync } = require("../core/persistence");
 const {
   FORMAT, VERSION, KDF_PARAMS, normalizeOrigin, validateEntries,
-  auditPasswords, generatePassword, createVault, unlockVault, encryptWithKey, parsePasswordCsv
+  auditPasswords, generatePassword, createVault, unlockVault, encryptWithKey
 } = require("./password-vault-core");
+const {
+  parsePasswordCsvDetailed, previewPasswordCsvImport, applyPasswordCsvImport,
+  serializeChromePasswordCsv, splitPasswordExport
+} = require("./password-vault-csv");
 
 const IDLE_LOCK_MS = 10 * 60 * 1000;
 const MAX_VAULT_BYTES = 20 * 1024 * 1024;
 
 module.exports = ctx => {
   const vault = { key: null, salt: null, entries: [], neverSaveOrigins: [], lastActivity: 0, lockTimer: null };
+  const pendingCsvImports = new Map();
   let clipboardCopyTimer = null;
   let copiedPassword = null;
   const vaultFile = () => path.join(ctx.STATE_DIR, "password-vault.json");
@@ -54,6 +59,10 @@ module.exports = ctx => {
     vault.salt = null;
     vault.entries = [];
     vault.neverSaveOrigins = [];
+    for (const pending of pendingCsvImports.values()) {
+      for (const entry of pending.parsed.entries) entry.password = "";
+    }
+    pendingCsvImports.clear();
     vault.lastActivity = 0;
   }
 
@@ -306,44 +315,94 @@ module.exports = ctx => {
     return status();
   });
 
-  ipcMain.handle("vault:import-csv", async event => {
+  ipcMain.handle("vault:import-csv-preview", async event => {
     ctx.assertTrustedSender(event);
     touchVault();
     const picked = await dialog.showOpenDialog(ctx.mainWindow, {
       properties: ["openFile"],
       filters: [{ name: "CSV passwords", extensions: ["csv"] }]
     });
-    if (picked.canceled || !picked.filePaths[0]) return { imported: 0, skipped: 0 };
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
     const filePath = picked.filePaths[0];
     const stat = fs.statSync(filePath);
     if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error("CSV-файл превышает лимит 20 МБ.");
-    const rows = parsePasswordCsv(fs.readFileSync(filePath, "utf8"));
-    const previous = vault.entries;
-    const entries = previous.map(item => ({ ...item }));
-    let imported = 0;
-    for (const row of rows) {
-      const current = entries.find(item => item.origin === row.origin && item.username.toLocaleLowerCase() === row.username.toLocaleLowerCase());
-      const now = new Date().toISOString();
-      if (current) {
-        current.title = row.title || current.title;
-        current.password = row.password;
-        current.updatedAt = now;
-      } else {
-        entries.push({
-          id: `vault_${crypto.randomBytes(12).toString("hex")}`,
-          ...row,
-          title: row.title || new URL(row.origin).hostname,
-          createdAt: now,
-          updatedAt: now
-        });
-      }
-      imported += 1;
+    const parsed = parsePasswordCsvDetailed(fs.readFileSync(filePath, "utf8"));
+    const token = crypto.randomBytes(24).toString("hex");
+    const createdAt = Date.now();
+    pendingCsvImports.set(token, { parsed, createdAt });
+    const expiry = setTimeout(() => pendingCsvImports.delete(token), 5 * 60 * 1000);
+    expiry.unref?.();
+    return {
+      token,
+      fileName: path.basename(filePath),
+      ...previewPasswordCsvImport(parsed, vault.entries)
+    };
+  });
+
+  ipcMain.handle("vault:import-csv-commit", (event, payload = {}) => {
+    ctx.assertTrustedSender(event);
+    touchVault();
+    const token = String(payload.token || "");
+    const pending = pendingCsvImports.get(token);
+    pendingCsvImports.delete(token);
+    if (!pending || Date.now() - pending.createdAt > 5 * 60 * 1000) {
+      throw new Error("Предпросмотр импорта истёк. Выбери CSV-файл ещё раз.");
     }
-    if (entries.length > 10000) throw new Error("После импорта в менеджере будет больше 10 000 записей.");
-    vault.entries = entries;
-    try { persistEntries(); }
-    catch (error) { vault.entries = vault.key ? previous : []; throw error; }
-    return { imported, skipped: 0 };
+    const previous = vault.entries;
+    try {
+      const result = applyPasswordCsvImport(previous, pending.parsed, payload);
+      if (result.imported || result.updated) {
+        vault.entries = result.entries;
+        try { persistEntries(); }
+        catch (error) { vault.entries = vault.key ? previous : []; throw error; }
+      }
+      return {
+        imported: result.imported,
+        updated: result.updated,
+        skipped: result.skipped,
+        skippedRows: result.skippedRows,
+        totalRows: pending.parsed.rowCount,
+        validRows: pending.parsed.entries.length
+      };
+    } finally {
+      for (const entry of pending.parsed.entries) entry.password = "";
+    }
+  });
+
+  ipcMain.handle("vault:export-csv", async (event, masterPassword) => {
+    ctx.assertTrustedSender(event);
+    const verified = await unlockVault(masterPassword, readEnvelope());
+    let chunks = [];
+    try {
+      chunks = splitPasswordExport(verified.entries);
+      if (!chunks.length) throw new Error("В менеджере паролей пока нет записей для экспорта.");
+      const picked = await dialog.showSaveDialog(ctx.mainWindow, {
+        title: "Экспорт паролей в CSV",
+        defaultPath: "passwords.csv",
+        filters: [{ name: "Chrome passwords CSV", extensions: ["csv"] }]
+      });
+      if (picked.canceled || !picked.filePath) return { canceled: true, exported: 0, files: 0 };
+      const selectedPath = path.extname(picked.filePath) ? picked.filePath : `${picked.filePath}.csv`;
+      const parsedPath = path.parse(selectedPath);
+      const extension = parsedPath.ext || ".csv";
+      const outputPaths = chunks.map((_chunk, index) => index === 0
+        ? selectedPath
+        : path.join(parsedPath.dir, `${parsedPath.name}-${String(index + 1).padStart(3, "0")}${extension}`));
+      if (outputPaths.slice(1).some(file => fs.existsSync(file))) {
+        throw new Error("Один из файлов следующей части экспорта уже существует. Выбери другое имя.");
+      }
+      for (let index = 0; index < chunks.length; index += 1) {
+        const bytes = Buffer.from(serializeChromePasswordCsv(chunks[index]), "utf8");
+        try { atomicWriteFileSync(outputPaths[index], bytes, { mode: 0o600, backup: false }); }
+        finally { bytes.fill(0); }
+      }
+      return { canceled: false, exported: verified.entries.length, files: outputPaths.length };
+    } finally {
+      for (const chunk of chunks) for (const entry of chunk) entry.password = "";
+      for (const entry of verified.entries) entry.password = "";
+      verified.entries.length = 0;
+      verified.key.fill(0);
+    }
   });
 
   ctx.passwordVaultContextMenuItem = async ({ tabId, targetFrame, targetKey, targetCaptured }) => {

@@ -97,6 +97,7 @@ async function settingsManager() {
         { label: "Экспорт данных", value: "export", fullWidth: true },
         { label: "Импорт данных", value: "import", fullWidth: true },
         { label: "Импорт CSV паролей", value: "vault-import-csv", fullWidth: true },
+        { label: "Экспорт CSV паролей", value: "vault-export-csv", fullWidth: true },
         { label: "Экспорт входа на сайты", value: "signins-export", fullWidth: true },
         { label: "Импорт входа на сайты", value: "signins-import", fullWidth: true },
         { label: "Импорт закладок из HTML-файла", value: "bookmarks-import", fullWidth: true }
@@ -142,6 +143,7 @@ async function settingsManager() {
   if (result.action === "check-updates") return api.checkUpdates();
   if (result.action === "bookmarks-import") return api.importBookmarks();
   if (result.action === "vault-import-csv") return passwordVaultManager("import");
+  if (result.action === "vault-export-csv") return passwordVaultManager("export");
   if (result.action === "default-browser") return api.setDefaultBrowser();
   if (result.action === "accounts") return accountsManager();
   if (result.action === "password-vault") return passwordVaultManager();

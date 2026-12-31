@@ -202,6 +202,23 @@ async function accountsManager() {
 async function passwordVaultManager(initialCommand = null) {
   let status = await api.passwordVaultStatus();
   let searchQuery = "";
+  if (initialCommand === "export") {
+    if (!status.configured) return showToast("Сначала создай менеджер паролей.");
+    if (!(await askConfirm("Экспортировать пароли в CSV?", "CSV-файл не шифруется и будет содержать все пароли открытым текстом. Храни его в безопасном месте и удали после импорта в другой браузер."))) return;
+    const authentication = await showDialog({
+      title: "Подтвердить экспорт паролей",
+      message: "Для экспорта повторно введи мастер-пароль. Он не передаётся в файл.",
+      fields: [{ name: "masterPassword", label: "Мастер-пароль", type: "password", required: true, maxLength: 1024 }],
+      buttons: [{ label: "Отмена", value: null }, { label: "Экспортировать", value: "submit", primary: true }]
+    });
+    if (!authentication) return;
+    try {
+      const exported = await api.passwordVaultExportCsv(authentication.masterPassword);
+      if (exported.canceled) showToast("Экспорт отменён.");
+      else showToast(`Экспортировано записей: ${exported.exported}. Файлов: ${exported.files}.`);
+    } catch (error) { showToast(error.message); }
+    return;
+  }
   if (!status.configured) {
     const setup = await showDialog({
       title: "Создать менеджер паролей",
@@ -234,8 +251,39 @@ async function passwordVaultManager(initialCommand = null) {
     if (initialCommand === "import") {
       initialCommand = null;
       try {
-        const imported = await api.passwordVaultImportCsv();
-        showToast(imported.imported ? `Импортировано записей: ${imported.imported}.` : "Импорт паролей отменён.");
+        const preview = await api.passwordVaultImportCsvPreview();
+        if (preview.canceled) { showToast("Импорт отменён."); return; }
+        const decision = await showDialog({
+          title: "Предпросмотр импорта CSV",
+          message: `Файл: ${preview.fileName}\nФормат: ${preview.format}\nСтрок: ${preview.totalRows}\nПригодных записей: ${preview.validRows}\nПропущено при разборе: ${preview.invalidRows}\nДубликатов в файле: ${preview.duplicateRows} (${preview.duplicateGroups} групп)\nКонфликтов с хранилищем: ${preview.conflicts}\nУже сохранено без изменений: ${preview.alreadySaved}\n\nПароли остаются в главном процессе и не передаются интерфейсу.`,
+          fields: [
+            { name: "conflictStrategy", label: "Если сайт и логин уже есть, но пароль другой", type: "select", value: "skip", options: [
+              { value: "skip", label: "Оставить сохранённый пароль" },
+              { value: "replace", label: "Заменить сохранённый пароль" }
+            ] },
+            { name: "duplicateStrategy", label: "Если в CSV несколько одинаковых сайтов и логинов", type: "select", value: "first", options: [
+              { value: "first", label: "Оставить первую строку" },
+              { value: "last", label: "Оставить последнюю строку" },
+              { value: "skip", label: "Пропустить всю группу дублей" }
+            ] }
+          ],
+          buttons: [{ label: "Отмена", value: null }, { label: "Импортировать", value: "submit", primary: true }]
+        });
+        if (!decision) return;
+        const result = await api.passwordVaultImportCsvCommit({
+          token: preview.token,
+          conflictStrategy: decision.conflictStrategy,
+          duplicateStrategy: decision.duplicateStrategy
+        });
+        const shownRows = result.skippedRows.slice(0, 60)
+          .map(item => `Строка ${item.row}: ${item.reason}`).join("\n");
+        const remaining = result.skippedRows.length - Math.min(result.skippedRows.length, 60);
+        const report = `Добавлено: ${result.imported}\nОбновлено: ${result.updated}\nПропущено: ${result.skipped}\n\n${shownRows}${remaining > 0 ? `\n… и ещё ${remaining} строк.` : ""}`;
+        await showDialog({
+          title: "Отчёт импорта паролей",
+          message: report,
+          buttons: [{ label: "Закрыть", value: "close", primary: true }]
+        });
       } catch (error) { showToast(error.message); }
       return;
     }

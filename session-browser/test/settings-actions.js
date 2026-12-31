@@ -9,10 +9,10 @@ const vaultUi = fs.readFileSync(path.join(src, "ui", "groups.js"), "utf8");
 const updates = fs.readFileSync(path.join(src, "main", "features", "updates.js"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 
-assert.equal(pkg.version, "0.50.0", "package version must match this patch");
+assert.equal(pkg.version, "0.51.0", "package version must match this patch");
 const importExport = settings.match(/\{ title: "Импорт и экспорт", layout: "vertical", buttons: \[([\s\S]*?)\] \}/);
 assert.ok(importExport, "a dedicated Import and Export settings tab must exist");
-for (const action of ["export", "import", "vault-import-csv", "signins-export", "signins-import", "bookmarks-import"]) {
+for (const action of ["export", "import", "vault-import-csv", "vault-export-csv", "signins-export", "signins-import", "bookmarks-import"]) {
   const occurrences = [...settings.matchAll(new RegExp(`value: "${action}"`, "g"))];
   assert.equal(occurrences.length, 1, `${action} must appear once in Settings`);
   assert.ok(importExport[1].includes(`value: "${action}"`), `${action} must be inside the Import and Export tab`);
@@ -23,10 +23,16 @@ assert.doesNotMatch(settings, /\["Данные и аккаунты"/,
   "Import and Export must not be mixed into Accounts and Passwords");
 assert.match(settings, /result\.action === "vault-import-csv"\) return passwordVaultManager\("import"\)/,
   "CSV password import must route through the password-vault unlock flow");
+assert.match(settings, /result\.action === "vault-export-csv"\) return passwordVaultManager\("export"\)/,
+  "CSV password export must require the dedicated password-vault flow");
 assert.match(vaultUi, /async function passwordVaultManager\(initialCommand = null\)/,
   "password vault manager must accept an initial import action");
-assert.match(vaultUi, /if \(initialCommand === "import"\)[\s\S]*?api\.passwordVaultImportCsv\(\)/,
-  "the centralized CSV import action must be handled after vault unlock");
+assert.match(vaultUi, /if \(initialCommand === "import"\)[\s\S]*?api\.passwordVaultImportCsvPreview\(\)/,
+  "CSV import must preview a selected file after vault unlock");
+assert.match(vaultUi, /api\.passwordVaultImportCsvCommit\(/,
+  "CSV import must commit only after the user reviews duplicate and conflict choices");
+assert.match(vaultUi, /api\.passwordVaultExportCsv\(/,
+  "CSV export must be protected by master-password re-authentication");
 assert.doesNotMatch(vaultUi, /Импортировать CSV из другого браузера/,
   "the CSV import button must not remain duplicated in the password manager");
 assert.match(settings, /passwordVaultAutofillEnabled/,
