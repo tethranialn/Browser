@@ -6,7 +6,7 @@ const names = new Set(TOOLS.map(item => item.name));
 for (const name of ["list_folders", "list_files", "search_files", "read_file", "activity_journal"]) assert.ok(names.has(name), name + " tool missing");
 assert.match(SYSTEM, /untrusted/i);
 assert.match(SYSTEM, /page|email|file/i);
-assert.match(SYSTEM, /selected folders/i);
+assert.match(SYSTEM, /folders.{0,40}selected/i);
 const anthropic = imageToolContent({ type: "image", mimeType: "image/png", base64: "aGVsbG8=", text: "image description" }, "anthropic");
 assert.equal(anthropic[1].type, "image");
 assert.equal(anthropic[1].source.media_type, "image/png");
